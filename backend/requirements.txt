@@ -1,7 +1,7 @@
 fastapi>=0.141.1
 starlette>=1.10.0
 uvicorn[standard]>=0.32.0
-sqlalchemy>=2.0.52
+sqlalchemy>=2.1.9
 alembic>=1.20.1
 pydantic>=2.14.1
 python-multipart>=0.0.32
