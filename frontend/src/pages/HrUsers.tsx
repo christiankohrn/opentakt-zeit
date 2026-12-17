@@ -9,6 +9,7 @@ import MonthStepper from "../components/MonthStepper";
 import SearchField, { matchesQuery, searchHitClass, searchHitId, useSearchCursor } from "../components/SearchField";
 import PasswordField from "../components/PasswordField";
 import UnsavedChangesDialog from "../components/UnsavedChangesDialog";
+import ConfirmDialog from "../components/ConfirmDialog";
 import { hoursTone, isoDate, signedHours } from "../labels";
 import { generatePassword } from "../password";
 import { useUnsavedGuard } from "../unsaved";
@@ -88,6 +89,7 @@ export default function HrUsers() {
   const [balances, setBalances] = useState<Record<number, FlexBalance>>({});
   const [open, setOpen] = useState(false);
   const [closeConfirm, setCloseConfirm] = useState(false);
+  const [noMailConfirm, setNoMailConfirm] = useState(false);
   const [form, setForm] = useState<UserForm>(() => emptyUserForm(""));
   const [fieldErrors, setFieldErrors] = useState<UserFieldErrors>({});
   const [error, setError] = useState("");
@@ -125,6 +127,7 @@ export default function HrUsers() {
   const blocker = useUnsavedGuard(dirty);
   const sendingMail = Boolean(isAdmin && form.send_access_mail && form.web_login && mailReady);
   const passwordRequired = Boolean(isAdmin && form.web_login && !sendingMail);
+  const webLoginForced = form.role === "hr" || form.role === "admin" || form.role === "supervisor";
   const visible = users.filter((u) => {
     if (!showInactive && !u.active) return false;
     if (deptFilter === "none" && u.department_id) return false;
@@ -237,6 +240,12 @@ export default function HrUsers() {
     resetAndClose();
   }
 
+  function focusInvalidField() {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>("#new-user-form [aria-invalid='true']")?.focus();
+    });
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
@@ -246,7 +255,6 @@ export default function HrUsers() {
       last_name: form.last_name,
       username: form.username,
       email: form.email,
-      emailRequired: sendingMail,
       password: form.password,
       passwordRequired,
       hired_on: form.hired_on,
@@ -255,11 +263,31 @@ export default function HrUsers() {
     setFieldErrors(nextErrors);
     if (firstUserFieldError(nextErrors)) {
       setError("Bitte die markierten Felder ausfüllen.");
-      requestAnimationFrame(() => {
-        document.querySelector<HTMLElement>("#new-user-form [aria-invalid='true']")?.focus();
-      });
+      focusInvalidField();
       return;
     }
+    if (sendingMail && !form.email.trim()) {
+      setNoMailConfirm(true);
+      return;
+    }
+    await createUser(sendingMail);
+  }
+
+  function onConfirmNoMail() {
+    setNoMailConfirm(false);
+    if (!form.password && webLoginForced) {
+      patchForm({ send_access_mail: false });
+      setFieldErrors((cur) => ({ ...cur, password: "Passwort für die Web-Anmeldung fehlt." }));
+      setError("Bitte ein Passwort vergeben.");
+      focusInvalidField();
+      return;
+    }
+    void createUser(false);
+  }
+
+  async function createUser(withMail: boolean) {
+    // Ohne Mail und ohne Passwort gibt es keinen Web-Zugang: dann nur Terminal.
+    const webLogin = isAdmin ? form.web_login && (withMail || Boolean(form.password) || webLoginForced) : false;
     try {
       const created = await api.createUser({
         ...form,
@@ -268,13 +296,13 @@ export default function HrUsers() {
         department_id: form.department_id ? Number(form.department_id) : null,
         transponder_id: form.transponder_id.trim() || null,
         role: isAdmin ? form.role : "employee",
-        web_login: isAdmin ? form.web_login : false,
+        web_login: webLogin,
         password: isAdmin ? form.password || null : null,
         hired_on: form.hired_on || null,
         left_on: form.left_on || null,
         birthday: form.birthday || null,
         vacation_days_year: form.vacation_days_year.trim() === "" ? null : Number(form.vacation_days_year.replace(",", ".")),
-        send_access_mail: sendingMail,
+        send_access_mail: withMail,
       });
       setGeneratedPassword("");
       setFieldErrors({});
@@ -399,7 +427,7 @@ export default function HrUsers() {
             <FieldError id="err-username">{fieldErrors.username}</FieldError>
           </label>
           <label className="block text-xs text-muted">
-            E-Mail{sendingMail ? "" : " (optional)"}
+            E-Mail (optional)
             <input
               type="email"
               placeholder={sendingMail ? "für den Zugangslink" : "optional"}
@@ -521,7 +549,7 @@ export default function HrUsers() {
                   className="mt-1"
                   checked={form.web_login}
                   onChange={(e) => patchForm({ web_login: e.target.checked })}
-                  disabled={form.role === "hr" || form.role === "admin" || form.role === "supervisor"}
+                  disabled={webLoginForced}
                 />
                 <span>Anmeldung auf der Webseite aktivieren</span>
               </label>
@@ -706,6 +734,30 @@ export default function HrUsers() {
         </table>
       </div>
         </>
+      ) : null}
+      {noMailConfirm ? (
+        <ConfirmDialog
+          title="Zugangsdaten werden nicht versendet"
+          body={
+            <>
+              <p>
+                Es ist keine E-Mail-Adresse hinterlegt. Der Haken „Zugangsdaten per E-Mail senden“ ist gesetzt, wird
+                deshalb aber nicht berücksichtigt.
+              </p>
+              <p className="mt-2">
+                {form.password
+                  ? "Die Anmeldung auf der Webseite geht mit dem vergebenen Passwort."
+                  : webLoginForced
+                    ? "Für diese Rolle ist die Anmeldung auf der Webseite nötig. Bitte ein Passwort vergeben."
+                    : "Ohne Passwort bleibt die Anmeldung auf der Webseite aus; Stempeln am Terminal geht. Den Web-Zugang kann man später in der Personalakte einrichten."}
+              </p>
+            </>
+          }
+          cancelLabel="Abbrechen"
+          confirmLabel={!form.password && webLoginForced ? "Passwort vergeben" : "OK"}
+          onCancel={() => setNoMailConfirm(false)}
+          onConfirm={onConfirmNoMail}
+        />
       ) : null}
       {closeConfirm || blocker.state === "blocked" ? (
         <UnsavedChangesDialog onStay={onStay} onDiscard={onDiscard} />
