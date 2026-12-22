@@ -99,6 +99,50 @@ def test_update_check_stores_remote_state(client, monkeypatch):
     assert cached["comparison"] == "behind"
 
 
+def _status_after_update(client, monkeypatch, tmp_path, *, installed: str, finished_at: str) -> dict:
+    import app.update_service as svc
+
+    login(client)
+    monkeypatch.setattr(svc, "data_dir", lambda cfg=None: tmp_path)
+    monkeypatch.setattr(svc, "local_install_info", lambda: {"version": "0.1.0", "commit": installed})
+    svc.write_status_file(
+        {
+            "remote": {"commit": "b" * 40, "commit_short": "b" * 7},
+            "comparison": "behind",
+            "behind_by": 1,
+            "last_check": "2026-12-22T18:00:00+00:00",
+            "update": {"state": "done", "finished_at": finished_at},
+        }
+    )
+    return client.get("/api/hr/update/status").json()
+
+
+def test_update_status_is_current_after_update(client, monkeypatch, tmp_path):
+    body = _status_after_update(
+        client, monkeypatch, tmp_path, installed="b" * 40, finished_at="2026-12-22T18:05:00.123456+00:00"
+    )
+    assert body["comparison"] == "current"
+    assert body["behind_by"] == 0
+
+
+def test_update_status_drops_check_older_than_update(client, monkeypatch, tmp_path):
+    # Zwischen Prüfen und Installieren kam ein weiterer Commit dazu.
+    body = _status_after_update(
+        client, monkeypatch, tmp_path, installed="c" * 40, finished_at="2026-12-22T18:05:00.123456+00:00"
+    )
+    assert body["comparison"] == "unknown"
+    assert body["remote"] is None
+    assert body["behind_by"] is None
+
+
+def test_update_status_keeps_check_newer_than_update(client, monkeypatch, tmp_path):
+    body = _status_after_update(
+        client, monkeypatch, tmp_path, installed="a" * 40, finished_at="2026-12-22T17:00:00.123456+00:00"
+    )
+    assert body["comparison"] == "behind"
+    assert body["behind_by"] == 1
+
+
 def test_update_check_reads_github_direction(client, monkeypatch):
     import app.update_service as svc
 

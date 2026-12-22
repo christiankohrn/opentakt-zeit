@@ -220,6 +220,17 @@ def _log_tail() -> list[str]:
         return []
 
 
+def _updated_since_check(cached: dict) -> bool:
+    """Lief nach der letzten Prüfung ein Update, gilt deren Vergleich nicht mehr."""
+    update = cached.get("update") or {}
+    if update.get("state") != "done":
+        return False
+    try:
+        return datetime.fromisoformat(update["finished_at"]) > datetime.fromisoformat(cached["last_check"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def status_payload(cfg: AppConfig | None = None) -> dict:
     cfg = cfg or get_config()
     supported, reason = update_supported(cfg)
@@ -228,6 +239,13 @@ def status_payload(cfg: AppConfig | None = None) -> dict:
     cached = read_status_file()
     update = dict(cached.get("update") or {"state": "idle"})
     update["log_tail"] = _log_tail()
+    remote = cached.get("remote") if isinstance(cached.get("remote"), dict) else None
+    comparison = cached.get("comparison", "unknown")
+    behind_by = cached.get("behind_by")
+    if sha and remote and remote.get("commit") == sha:
+        comparison, behind_by = "current", 0
+    elif _updated_since_check(cached):
+        remote, comparison, behind_by = None, "unknown", None
     return {
         "supported": supported,
         "unsupported_reason": reason,
@@ -239,9 +257,9 @@ def status_payload(cfg: AppConfig | None = None) -> dict:
             "message": installed.get("message") or "",
         },
         "source": {"repo": _api_repo(), "branch": UPDATE_BRANCH, "url": REPO_URL},
-        "remote": cached.get("remote"),
-        "comparison": cached.get("comparison", "unknown"),
-        "behind_by": cached.get("behind_by"),
+        "remote": remote,
+        "comparison": comparison,
+        "behind_by": behind_by,
         "last_check": cached.get("last_check"),
         "update": update,
     }

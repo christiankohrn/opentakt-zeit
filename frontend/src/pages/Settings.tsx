@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, type DfcomSettings, type EspTerminalSettings, type ImportTokenSettings, type SecurityPolicyValue, type SmtpSettings, type UpdateStatus } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { IconAlert, IconCheck, IconDownload, IconInfo } from "../components/Icons";
 import PasswordField from "../components/PasswordField";
 import LoadingNote from "../components/LoadingNote";
 
@@ -1065,276 +1066,271 @@ function formatDateTime(value: string | null | undefined) {
   return d.toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function comparisonText(s: UpdateStatus): string {
-  if (!s.remote) return "Noch nicht geprüft.";
+type UpdatePhase = "idle" | "updating" | "reconnect" | "reload";
+type UpdateTone = "ok" | "info" | "busy" | "danger" | "muted";
+
+const UPDATE_POLL_MS = 3000;
+const UPDATE_POLL_MAX = 240;
+
+const UPDATE_TONES: Record<UpdateTone, string> = {
+  ok: "bg-ok/15 text-ok",
+  info: "bg-present/15 text-present",
+  busy: "bg-present/15 text-present",
+  danger: "bg-danger/15 text-danger",
+  muted: "bg-muted/15 text-muted",
+};
+
+/** Ein Zustand, eine Überschrift. Alles Weitere steht unter Details. */
+function updateView(s: UpdateStatus, phase: UpdatePhase): { tone: UpdateTone; title: string; text: string } {
+  if (phase === "reload") return { tone: "ok", title: "Update fertig", text: "Die Seite lädt neu …" };
+  if (phase === "reconnect") {
+    return { tone: "busy", title: "Dienst startet neu", text: "Die Seite lädt danach von selbst neu." };
+  }
+  if (phase === "updating" || s.update.state === "running") {
+    return { tone: "busy", title: "Update läuft", text: "Das dauert ein paar Minuten. Die Seite lädt danach von selbst neu." };
+  }
+  if (s.update.state === "failed") {
+    return { tone: "danger", title: "Update fehlgeschlagen", text: s.update.error || "Der Grund steht im Protokoll." };
+  }
+  if (!s.remote) {
+    return s.update.state === "done"
+      ? { tone: "ok", title: "Update installiert", text: `Fertig: ${formatDateTime(s.update.finished_at)}` }
+      : { tone: "muted", title: "Noch nicht geprüft", text: "Prüfen zeigt, ob es ein Update gibt." };
+  }
   switch (s.comparison) {
     case "current":
-      return "Auf dem neuesten Stand.";
+      return { tone: "ok", title: "Auf dem neuesten Stand", text: `Zuletzt geprüft: ${formatDateTime(s.last_check)}` };
     case "behind":
-      return s.behind_by ? `${s.behind_by} Commits dahinter.` : "Neuere Version verfügbar.";
+      return {
+        tone: "info",
+        title: "Update verfügbar",
+        text: s.behind_by === 1 ? "1 neue Änderung" : s.behind_by ? `${s.behind_by} neue Änderungen` : "Es gibt einen neueren Stand.",
+      };
     case "ahead":
-      return "Installierter Stand ist neuer als GitHub.";
+      return { tone: "muted", title: "Neuer als GitHub", text: "Der installierte Stand liegt noch nicht auf GitHub." };
     case "diverged":
-      return s.behind_by ? `Abgewichen, ${s.behind_by} Commits dahinter.` : "Abgewichen.";
+      return { tone: "muted", title: "Abweichender Stand", text: "Der installierte Stand liegt so nicht auf GitHub." };
     default:
-      return "Vergleich unbekannt.";
+      return { tone: "muted", title: "Installierter Stand unbekannt", text: "Ein Update bringt den Server auf den neuesten Stand." };
   }
+}
+
+function UpdateIcon({ tone }: { tone: UpdateTone }) {
+  return (
+    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${UPDATE_TONES[tone]}`}>
+      {tone === "busy" ? (
+        <span
+          className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
+          aria-hidden
+        />
+      ) : tone === "ok" ? (
+        <IconCheck className="h-5 w-5" />
+      ) : tone === "info" ? (
+        <IconDownload className="h-5 w-5" />
+      ) : tone === "danger" ? (
+        <IconAlert className="h-5 w-5" />
+      ) : (
+        <IconInfo className="h-5 w-5" />
+      )}
+    </span>
+  );
 }
 
 function UpdateCard() {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [phase, setPhase] = useState<"idle" | "updating" | "reconnect">("idle");
-  const timer = useRef<number | null>(null);
-
-  function stopPoll() {
-    if (timer.current !== null) {
-      window.clearInterval(timer.current);
-      timer.current = null;
-    }
-  }
+  const [phase, setPhase] = useState<UpdatePhase>("idle");
+  const timer = useRef<number | undefined>(undefined);
+  const alive = useRef(true);
 
   useEffect(() => {
+    alive.current = true;
     void api
       .updateStatus()
-      .then(setStatus)
-      .catch(() => setErr("Update-Status konnte nicht geladen werden."))
-      .finally(() => setReady(true));
+      .then((next) => {
+        if (!alive.current) return;
+        setStatus(next);
+        if (next.update.state === "running") waitForUpdate();
+      })
+      .catch(() => setErr("Update-Status konnte nicht geladen werden."));
     return () => {
-      if (timer.current !== null) window.clearInterval(timer.current);
+      alive.current = false;
+      window.clearTimeout(timer.current);
     };
   }, []);
 
-  function pollHealth() {
-    stopPoll();
+  /** Fragt bis zum Ende des Updates nach. Fehler sind dabei normal: Der Dienst startet zwischendurch neu. */
+  function waitForUpdate() {
     let tries = 0;
-    timer.current = window.setInterval(() => {
-      void (async () => {
-        tries += 1;
-        try {
-          await api.meta();
-          stopPoll();
-          try {
-            setStatus(await api.updateStatus());
-          } catch {
-            /* Status folgt beim nächsten Laden */
-          }
-          setPhase("idle");
-          setBusy(false);
-          setMsg("Dienst ist wieder da.");
-        } catch {
-          if (tries > 120) {
-            stopPoll();
-            setPhase("idle");
-            setBusy(false);
-            setErr("Der Dienst meldet sich nicht zurück. Server prüfen.");
-          }
-        }
-      })();
-    }, 3000);
-  }
-
-  function pollStatus() {
-    stopPoll();
-    let tries = 0;
-    timer.current = window.setInterval(() => {
-      void (async () => {
-        tries += 1;
-        try {
-          const next = await api.updateStatus();
-          setStatus(next);
-          if (next.update.state !== "running") {
-            stopPoll();
-            setPhase("idle");
-            setBusy(false);
-            if (next.update.state === "done") {
-              setMsg("Update fertig. Seite lädt neu …");
-              window.setTimeout(() => window.location.reload(), 2500);
-            } else if (next.update.state === "failed") {
-              setErr(next.update.error || "Update fehlgeschlagen.");
-            }
-          }
-        } catch {
-          stopPoll();
-          setPhase("reconnect");
-          pollHealth();
+    setPhase("updating");
+    async function tick() {
+      tries += 1;
+      try {
+        const next = await api.updateStatus();
+        if (!alive.current) return;
+        setStatus(next);
+        if (next.update.state === "done") {
+          setPhase("reload");
+          timer.current = window.setTimeout(() => window.location.reload(), 1500);
           return;
         }
-        if (tries > 120) {
-          stopPoll();
+        if (next.update.state !== "running") {
           setPhase("idle");
-          setBusy(false);
-          setErr("Update dauert ungewöhnlich lange. Status später erneut laden.");
+          return;
         }
-      })();
-    }, 3000);
+      } catch {
+        if (!alive.current) return;
+        setPhase("reconnect");
+      }
+      if (tries >= UPDATE_POLL_MAX) {
+        setPhase("idle");
+        setErr("Das Update dauert ungewöhnlich lange. Bitte den Server prüfen.");
+        return;
+      }
+      timer.current = window.setTimeout(() => void tick(), UPDATE_POLL_MS);
+    }
+    timer.current = window.setTimeout(() => void tick(), UPDATE_POLL_MS);
   }
 
   async function onCheck() {
-    setMsg("");
     setErr("");
-    setBusy(true);
+    setChecking(true);
     try {
       setStatus(await api.checkUpdate());
-      setMsg("Stand abgefragt.");
     } catch (ex) {
-      setErr(ex instanceof ApiError ? ex.message : "Fehler");
+      setErr(ex instanceof ApiError ? ex.message : "Prüfen hat nicht geklappt.");
     } finally {
-      setBusy(false);
+      setChecking(false);
     }
   }
 
   async function onApply() {
     setConfirm(false);
-    setMsg("");
     setErr("");
-    setBusy(true);
     try {
-      const next = await api.applyUpdate();
-      setStatus(next);
-      setPhase("updating");
-      setMsg("Update läuft …");
-      pollStatus();
+      setStatus(await api.applyUpdate());
+      waitForUpdate();
     } catch (ex) {
-      setBusy(false);
-      setErr(ex instanceof ApiError ? ex.message : "Fehler");
+      setErr(ex instanceof ApiError ? ex.message : "Update konnte nicht gestartet werden.");
     }
   }
 
-  if (!ready || !status) {
-    return (
-      <div className="space-y-3">
-        <p className="text-sm text-muted">Update-Check und One-Button-Update, Quelle ist GitHub.</p>
-        {err ? <p className="text-sm text-danger">{err}</p> : <LoadingNote className="mt-2" />}
-      </div>
-    );
+  if (!status) {
+    return err ? <p className="text-sm text-danger">{err}</p> : <LoadingNote className="mt-2" />;
   }
 
-  const running = status.update.state === "running" || phase !== "idle";
-  const canInstall =
-    status.supported && !busy && !running && status.comparison !== "current" && status.remote !== null;
+  const view = updateView(status, phase);
+  const running = phase !== "idle" || status.update.state === "running";
+  const failed = !running && status.update.state === "failed";
+  const canInstall = status.supported && status.remote !== null && (status.comparison !== "current" || failed);
+  // Bei eigenen Ständen wäre „Update“ falsch: GitHub ist dort nicht neuer.
+  const replaces = status.comparison === "ahead" || status.comparison === "diverged";
   const log = status.update.log_tail ?? [];
+  const primary = "flex-1 rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60";
+  const secondary = "flex-1 rounded-xl border border-line py-2 text-sm disabled:opacity-60";
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">
-        Quelle ist GitHub ({status.source.repo}, Branch {status.source.branch}). Prüfen fragt den neuesten Stand
-        ab, Installieren sichert die Datenbank, holt den Code, baut neu und startet den Dienst.
-      </p>
-      {err ? <p className="text-sm text-danger">{err}</p> : null}
-      {msg ? <p className="text-sm text-present">{msg}</p> : null}
-      <div className="space-y-3 rounded-2xl border border-line bg-card p-4">
-        <p className="text-sm font-medium">Stand</p>
-        <dl className="space-y-1 text-sm">
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted">Installiert</dt>
-            <dd className="text-right">
-              Version {status.installed.version}
-              {status.installed.commit_short ? ` (${status.installed.commit_short})` : " (unbekannt)"}
-            </dd>
-          </div>
-          {status.installed.commit_date ? (
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted">Installierter Commit</dt>
-              <dd className="text-right">{formatDateTime(status.installed.commit_date)}</dd>
-            </div>
+    <div className="space-y-4 rounded-2xl border border-line bg-card p-4">
+      <div className="flex items-start gap-3" role="status">
+        <UpdateIcon tone={view.tone} />
+        <div className="min-w-0">
+          <p className="font-medium">{view.title}</p>
+          <p className="text-sm text-muted">{view.text}</p>
+          {!running && !failed && status.comparison === "behind" && status.remote?.message ? (
+            <p className="mt-1 line-clamp-2 text-sm">{status.remote.message}</p>
           ) : null}
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted">GitHub</dt>
-            <dd className="text-right">
-              {status.remote ? (
+        </div>
+      </div>
+      {err ? (
+        <p className="text-sm text-danger" role="alert">
+          {err}
+        </p>
+      ) : null}
+      {failed && log.length > 0 ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted">Protokoll</summary>
+          <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-bg p-2 text-xs">{log.join("\n")}</pre>
+        </details>
+      ) : null}
+      {!running ? (
+        <div className="flex flex-col gap-2 sm:flex-row-reverse">
+          {canInstall ? (
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => setConfirm(true)}
+              className={replaces ? secondary : primary}
+            >
+              {failed ? "Erneut versuchen" : replaces ? "Stand von GitHub installieren" : "Update installieren"}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={checking}
+            onClick={() => void onCheck()}
+            className={status.remote || status.update.state === "done" ? secondary : primary}
+          >
+            {checking ? "Prüfe …" : "Jetzt prüfen"}
+          </button>
+        </div>
+      ) : null}
+      {!status.supported && status.unsupported_reason ? (
+        <p className="text-xs text-muted">{status.unsupported_reason}</p>
+      ) : null}
+      <details className="border-t border-line pt-3 text-sm">
+        <summary className="cursor-pointer text-muted">Details</summary>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt className="text-muted">Installiert</dt>
+          <dd>
+            {status.installed.version}
+            {status.installed.commit_short ? ` (${status.installed.commit_short})` : ""}
+            {status.installed.commit_date ? ` · ${formatDateTime(status.installed.commit_date)}` : ""}
+          </dd>
+          {status.remote ? (
+            <>
+              <dt className="text-muted">Auf GitHub</dt>
+              <dd>
                 <a className="underline" href={status.remote.url} target="_blank" rel="noreferrer">
                   {status.remote.commit_short}
                 </a>
-              ) : (
-                "—"
-              )}
-              {status.remote?.date ? ` · ${formatDateTime(status.remote.date)}` : ""}
-            </dd>
-          </div>
-          {status.remote?.message ? (
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted">Neueste Änderung</dt>
-              <dd className="text-right">{status.remote.message}</dd>
-            </div>
-          ) : null}
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted">Vergleich</dt>
-            <dd className="text-right">{comparisonText(status)}</dd>
-          </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted">Letzte Prüfung</dt>
-            <dd className="text-right">{formatDateTime(status.last_check)}</dd>
-          </div>
-          {status.update.state !== "idle" ? (
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted">Letztes Update</dt>
-              <dd className="text-right">
-                {status.update.state === "running"
-                  ? "läuft …"
-                  : status.update.state === "done"
-                    ? `fertig${status.update.to_commit ? ` (${status.update.to_commit})` : ""}`
-                    : "fehlgeschlagen"}
-                {status.update.finished_at ? ` · ${formatDateTime(status.update.finished_at)}` : ""}
+                {status.remote.date ? ` · ${formatDateTime(status.remote.date)}` : ""}
               </dd>
-            </div>
+            </>
           ) : null}
+          {status.last_check ? (
+            <>
+              <dt className="text-muted">Letzte Prüfung</dt>
+              <dd>{formatDateTime(status.last_check)}</dd>
+            </>
+          ) : null}
+          {status.update.finished_at ? (
+            <>
+              <dt className="text-muted">Letztes Update</dt>
+              <dd>
+                {formatDateTime(status.update.finished_at)}
+                {status.update.state === "failed" ? " · fehlgeschlagen" : ""}
+              </dd>
+            </>
+          ) : null}
+          <dt className="text-muted">Quelle</dt>
+          <dd className="break-words">
+            {status.source.repo} ({status.source.branch})
+          </dd>
         </dl>
-        {!status.supported && status.unsupported_reason ? (
-          <p className="text-xs text-muted">{status.unsupported_reason}</p>
-        ) : null}
-        {phase === "reconnect" ? (
-          <p className="text-sm text-muted">Dienst startet neu … Verbindung wird wieder aufgebaut.</p>
-        ) : null}
-        {status.update.state === "failed" && status.update.error ? (
-          <p className="text-sm text-danger">{status.update.error}</p>
-        ) : null}
-        {status.update.state === "failed" && log.length > 0 ? (
-          <details className="text-xs">
-            <summary className="cursor-pointer text-muted">Protokoll der letzten Zeilen</summary>
-            <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-bg p-2">{log.join("\n")}</pre>
-          </details>
-        ) : null}
-        <button
-          type="button"
-          disabled={busy || running}
-          onClick={() => void onCheck()}
-          className="w-full rounded-xl border border-line py-2 text-sm disabled:opacity-60"
-        >
-          {busy && phase === "idle" ? "…" : "Jetzt prüfen"}
-        </button>
-        <button
-          type="button"
-          disabled={!canInstall}
-          onClick={() => setConfirm(true)}
-          className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
-        >
-          Update installieren
-        </button>
-        {status.supported && !status.remote && !running ? (
-          <p className="text-xs text-muted">Erst prüfen, dann installieren.</p>
-        ) : null}
-      </div>
+      </details>
       {confirm ? (
         <ConfirmDialog
-          title="Update jetzt installieren?"
-          danger
-          busy={busy}
-          confirmLabel="Jetzt installieren"
+          title={replaces ? "Stand von GitHub installieren?" : "Update installieren?"}
+          confirmLabel="Installieren"
           cancelLabel="Abbrechen"
           onCancel={() => setConfirm(false)}
           onConfirm={() => void onApply()}
           body={
-            <div className="space-y-2 text-ink">
-              <p>
-                Der Server holt den neuesten Stand von GitHub, sichert die Datenbank, baut neu und startet den
-                Dienst. Die Oberfläche ist kurz nicht erreichbar.
-              </p>
-            </div>
+            replaces
+              ? "Der installierte Stand wird durch den von GitHub ersetzt. Die Datenbank wird vorher gesichert, die Oberfläche ist kurz nicht erreichbar."
+              : "Die Datenbank wird vorher gesichert. Die Oberfläche ist kurz nicht erreichbar."
           }
         />
       ) : null}
