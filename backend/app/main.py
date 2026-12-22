@@ -66,6 +66,34 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def frontend_file(dist: Path, full_path: str) -> Path | None:
+    """Datei aus dem Frontend-Build, sonst None.
+
+    full_path kommt ungeprüft aus der URL. Beginnt er mit einem Schrägstrich,
+    ist er absolut, und dist / full_path zeigt aus dem Ordner heraus. Deshalb
+    zählt nur, was nach dem Auflösen noch unter dist liegt.
+    """
+    try:
+        candidate = (dist / full_path).resolve()
+        if candidate.is_relative_to(dist.resolve()) and candidate.is_file():
+            return candidate
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def mount_frontend(app: FastAPI, dist: Path) -> None:
+    assets = dist / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/{full_path:path}")
+    def spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(404)
+        return FileResponse(frontend_file(dist, full_path) or dist / "index.html")
+
+
 def create_app() -> FastAPI:
     cfg = get_config()
     if not cfg.is_dev and (cfg.secret_key or "").strip() in {"", "dev-only-change-me", "change-me"}:
@@ -95,18 +123,7 @@ def create_app() -> FastAPI:
 
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if dist.is_dir():
-        assets = dist / "assets"
-        if assets.is_dir():
-            app.mount("/assets", StaticFiles(directory=assets), name="assets")
-
-        @app.get("/{full_path:path}")
-        def spa(full_path: str):
-            if full_path.startswith("api/"):
-                raise HTTPException(404)
-            candidate = dist / full_path
-            if full_path and candidate.is_file():
-                return FileResponse(candidate)
-            return FileResponse(dist / "index.html")
+        mount_frontend(app, dist)
 
     return app
 
