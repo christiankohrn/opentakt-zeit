@@ -236,7 +236,7 @@ def _count_absence_days(
     )
 
 
-def _vacation_free_days(db: Session, users: list[User], start: date, end: date) -> dict[int, set[date]]:
+def vacation_free_days(db: Session, users: list[User], start: date, end: date) -> dict[int, set[date]]:
     """Days that consume no vacation quota: roster weekends plus public holidays."""
     timelines = load_timelines(db, [user.id for user in users])
     frozen_map = load_frozen_map(db, [user.id for user in users])
@@ -278,7 +278,7 @@ def absence_days_report(
     )
     free: dict[int, set[date]] = {}
     if kind == "vacation":
-        free = _vacation_free_days(db, people, min(start, year_start), max(end, year_end))
+        free = vacation_free_days(db, people, min(start, year_start), max(end, year_end))
     rows = []
     for user in people:
         skip = free.get(user.id)
@@ -337,7 +337,7 @@ def vacation_planner_report(
             )
         )
     )
-    free = _vacation_free_days(db, people, year_start, year_end)
+    free = vacation_free_days(db, people, year_start, year_end)
     cal = calendar_map(db, start, end)
     days_by_user: dict[int, list[dict]] = {}
     for row in rows:

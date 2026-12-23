@@ -10,6 +10,7 @@ import MonthStepper from "../components/MonthStepper";
 import PersonFilter from "../components/PersonFilter";
 import PlannerLegend from "../components/PlannerLegend";
 import ReportToolbar, { ExportButtons } from "../components/ReportToolbar";
+import VacationRequests from "../components/VacationRequests";
 import { absenceLabel, formatDayTitle, isoDate, plannerCellClass } from "../labels";
 import {
   effectiveUserIds,
@@ -124,7 +125,7 @@ function MonthGrid({
                 title={formatDayTitle(d.day)}
                 className="min-w-7 px-0 py-1 text-center font-normal text-muted"
               >
-                <span className="block text-[10px]">{letters[d.weekday]}</span>
+                <span className="block text-xs">{letters[d.weekday]}</span>
                 <span className="block tabular-nums">{d.num}</span>
               </th>
             ))}
@@ -172,7 +173,7 @@ function MonthGrid({
                         {person.display_name}
                       </Link>
                       <span
-                        className={`block text-[11px] tabular-nums ${
+                        className={`block text-xs tabular-nums ${
                           negative ? "font-medium text-danger" : "text-muted"
                         }`}
                       >
@@ -282,7 +283,7 @@ function NegativeDialog({
         <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"
-            className="rounded-xl bg-present py-2 text-white disabled:opacity-60"
+            className="rounded-xl bg-primary py-2 text-white disabled:opacity-60"
             disabled={busy}
             onClick={onCompensate}
           >
@@ -564,7 +565,7 @@ export default function HrVacationPlanner() {
                   type="button"
                   disabled={busy || pendingCount === 0}
                   onClick={requestSave}
-                  className="rounded-lg border border-present bg-present px-3 py-1 text-sm text-white disabled:opacity-40"
+                  className="rounded-lg border border-present bg-primary px-3 py-1 text-sm text-white disabled:opacity-40"
                 >
                   {busy ? "Speichern …" : pendingCount > 0 ? `Speichern (${pendingCount})` : "Speichern"}
                 </button>
@@ -595,7 +596,7 @@ export default function HrVacationPlanner() {
               aria-selected={view === v}
               onClick={() => setFilter({ view: v })}
               className={`px-3 py-1 text-sm capitalize ${
-                view === v ? "bg-present text-white" : "bg-card"
+                view === v ? "bg-primary text-white" : "bg-card"
               }`}
             >
               {v === "monat" ? "Monat" : "Jahr"}
@@ -618,6 +619,7 @@ export default function HrVacationPlanner() {
         <PersonFilter users={shownUsers} selectedIds={selectedIds} onChange={(ids) => setFilter({ ids })} />
         <InactiveToggle checked={showInactive} onChange={(next) => setFilter({ inactive: next })} />
       </ReportToolbar>
+      <VacationRequests quiet onApproved={() => setReloadKey((key) => key + 1)} />
       <PlannerLegend />
       {loading ? (
         <LoadingNote className="mt-2" />

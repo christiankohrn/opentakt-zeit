@@ -19,7 +19,7 @@ export default function Times() {
   const [month, setMonth] = useState(currentMonth);
   const [days, setDays] = useState<DaySummary[]>([]);
   const [monthFlex, setMonthFlex] = useState(0);
-  const [totalFlex, setTotalFlex] = useState(0);
+  const [totalFlex, setTotalFlex] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback((quiet = false) => {
@@ -27,7 +27,7 @@ export default function Times() {
     api.myDays(month).then((r) => {
       setDays(r.days);
       setMonthFlex(r.month_flex ?? 0);
-      setTotalFlex(r.total_flex ?? 0);
+      setTotalFlex(r.total_flex);
     }).finally(() => setLoading(false));
   }, [month]);
 
@@ -56,6 +56,7 @@ export default function Times() {
         <h1 className="text-xl font-medium">Meine Zeiten</h1>
         <input
           type="month"
+          aria-label="Monat"
           value={month}
           onChange={(e) => setMonth(e.target.value)}
           className="month-compact shrink-0 rounded-lg border border-line bg-card px-2 py-1 text-sm"
@@ -67,8 +68,12 @@ export default function Times() {
         <p className="mt-2 text-sm text-muted">
           Ist {formatHours(totals.work)} · Soll {formatHours(totals.soll)} · Monat{" "}
           <span className={hoursTone(monthFlex)}>{signedHours(monthFlex)}</span>
-          {" · "}
-          Gesamt <span className={hoursTone(totalFlex)}>{signedHours(totalFlex)}</span>
+          {totalFlex !== null ? (
+            <>
+              {" · "}
+              Gesamt <span className={hoursTone(totalFlex)}>{signedHours(totalFlex)}</span>
+            </>
+          ) : null}
         </p>
       )}
       <DayLegend />

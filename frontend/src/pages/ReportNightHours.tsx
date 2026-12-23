@@ -84,6 +84,7 @@ export default function ReportNightHours() {
       >
         <input
           type="month"
+          aria-label="Monat"
           value={month}
           onChange={(e) => setFilter(e.target.value, showCombined, selectedIds)}
           className="month-compact shrink-0 rounded-lg border border-line bg-card px-2 py-1 text-sm"

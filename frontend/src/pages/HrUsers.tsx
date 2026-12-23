@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type Department, type FlexBalance, type User, type WorkModel } from "../api";
 import { useAuth } from "../auth";
 import FieldError from "../components/FieldError";
+import LedgerHint from "../components/LedgerHint";
 import LoadingNote from "../components/LoadingNote";
 import InactiveToggle from "../components/InactiveToggle";
 import MonthStepper from "../components/MonthStepper";
@@ -316,6 +317,9 @@ export default function HrUsers() {
     }
   }
 
+  // Markiert, was Enter öffnet. Ohne Suche wäre die erste Zeile grundlos hervorgehoben.
+  const showCursor = query.trim() !== "" || activeIndex > 0;
+
   function personLink(id: number) {
     const link = new URLSearchParams({ month, from: "personal" });
     if (deptFilter) link.set("dept", deptFilter);
@@ -327,7 +331,22 @@ export default function HrUsers() {
   return (
     <div className="pt-2">
       <div className="sticky top-[env(safe-area-inset-top)] z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-bg py-2 print:static">
-        <h1 className="text-xl font-medium">Personal</h1>
+        <div className="flex w-full items-center justify-between gap-3 md:w-auto">
+          <h1 className="text-xl font-medium">Personal</h1>
+          {canManage ? (
+            <button
+              type="button"
+              className={
+                open
+                  ? "rounded-xl border border-line px-3 py-1.5 text-sm"
+                  : "rounded-xl bg-primary px-3 py-1.5 text-sm text-white"
+              }
+              onClick={() => (open ? requestClose() : setOpen(true))}
+            >
+              {open ? "Schließen" : "Person anlegen"}
+            </button>
+          ) : null}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <SearchField
             value={query}
@@ -342,6 +361,7 @@ export default function HrUsers() {
           />
           {departments.length > 0 || deptFilter ? (
             <select
+              aria-label="Abteilung"
               className="filter-compact shrink-0 rounded-lg border border-line bg-card px-2 py-1 text-sm"
               value={deptFilter}
               onChange={(e) => {
@@ -365,26 +385,8 @@ export default function HrUsers() {
           <InactiveToggle checked={showInactive} onChange={setShowInactive} />
         </div>
       </div>
+      <LedgerHint />
       {balanceNote ? <p className="mt-2 text-sm text-muted">{balanceNote}</p> : null}
-      <div className="mt-2 flex flex-wrap gap-3 text-sm">
-        <Link to="/pruefung" className="text-present">
-          Prüfung
-        </Link>
-        <Link to="/modelle" className="text-muted">
-          Modelle
-        </Link>
-        <Link to="/abteilungen" className="text-muted">
-          Abteilungen
-        </Link>
-        <Link to="/feiertage" className="text-muted">
-          Feiertage
-        </Link>
-        {canManage ? (
-          <button type="button" className="text-present" onClick={() => (open ? requestClose() : setOpen(true))}>
-            {open ? "Schließen" : "Neu"}
-          </button>
-        ) : null}
-      </div>
       {info ? <p className="mt-2 text-sm text-present">{info}</p> : null}
       {!open && error ? <p className="mt-2 text-sm text-danger">{error}</p> : null}
       {open && canManage ? (
@@ -616,7 +618,7 @@ export default function HrUsers() {
           </select>
           {error ? <p className="text-sm text-danger">{error}</p> : null}
           {info ? <p className="text-sm text-present">{info}</p> : null}
-          <button type="submit" className="w-full rounded-xl bg-present py-2 text-white">
+          <button type="submit" className="w-full rounded-xl bg-primary py-2 text-white">
             Anlegen
           </button>
         </form>
@@ -628,13 +630,13 @@ export default function HrUsers() {
         </p>
       ) : null}
       {!loading ? (
-        <>
+        <div id={listId}>
       <ul className="mt-4 space-y-2 md:hidden">
         {visible.map((u, hit) => {
           const flex = balances[u.id];
           return (
             <li key={u.id} id={searchHitId(listId, hit)} data-search-hit={searchHitId(listId, hit)}>
-              <Link to={personLink(u.id)} className={`block rounded-2xl border border-line bg-card px-4 py-3 ${searchHitClass(hit === activeIndex)}`}>
+              <Link to={personLink(u.id)} className={`block rounded-2xl border border-line bg-card px-4 py-3 ${searchHitClass(showCursor && hit === activeIndex)}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-medium">{u.display_name}</p>
@@ -693,7 +695,7 @@ export default function HrUsers() {
                 <tr
                   key={u.id}
                   data-search-hit={searchHitId(listId, hit)}
-                  className={`border-t border-line ${hit === activeIndex ? "bg-present/10" : "bg-card"}`}
+                  className={`border-t border-line ${showCursor && hit === activeIndex ? "bg-present/10" : "bg-card"}`}
                 >
                   <td className="px-4 py-2.5">
                     <Link to={personLink(u.id)} className="font-medium text-present">
@@ -733,7 +735,7 @@ export default function HrUsers() {
           </tbody>
         </table>
       </div>
-        </>
+        </div>
       ) : null}
       {noMailConfirm ? (
         <ConfirmDialog

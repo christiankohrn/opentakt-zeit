@@ -1,6 +1,6 @@
 export default function DayLegend() {
   return (
-    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
       <span className="inline-flex items-center gap-1.5">
         <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sat/80" />
         Samstag

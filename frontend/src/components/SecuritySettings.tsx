@@ -35,7 +35,7 @@ function BackupCodes({ codes, onClose }: { codes: string[]; onClose: () => void 
         >
           {copied ? "Kopiert ✓" : "Kopieren"}
         </button>
-        <button type="button" className="flex-1 rounded-lg bg-navy py-2 text-sm text-white" onClick={onClose}>
+        <button type="button" className="flex-1 rounded-lg bg-primary py-2 text-sm text-white" onClick={onClose}>
           Erledigt
         </button>
       </div>
@@ -212,7 +212,7 @@ export default function SecuritySettings({ onChanged, restrict = null }: Props =
               type="button"
               disabled={busy}
               onClick={() => void startSetup()}
-              className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
+              className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
             >
               Einrichten
             </button>
@@ -257,7 +257,7 @@ export default function SecuritySettings({ onChanged, restrict = null }: Props =
               <button
                 type="submit"
                 disabled={busy}
-                className="flex-1 rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
+                className="flex-1 rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
               >
                 Aktivieren
               </button>
@@ -310,7 +310,7 @@ export default function SecuritySettings({ onChanged, restrict = null }: Props =
                   <button
                     type="submit"
                     disabled={busy}
-                    className="flex-1 rounded-lg bg-danger py-2 text-sm text-white disabled:opacity-60"
+                    className="flex-1 rounded-lg bg-alert py-2 text-sm text-white disabled:opacity-60"
                   >
                     Deaktivieren
                   </button>
@@ -368,7 +368,7 @@ export default function SecuritySettings({ onChanged, restrict = null }: Props =
               type="button"
               disabled={busy}
               onClick={() => void addPasskey()}
-              className="shrink-0 rounded-xl bg-navy px-4 py-2 text-sm text-white disabled:opacity-60"
+              className="shrink-0 rounded-xl bg-primary px-4 py-2 text-sm text-white disabled:opacity-60"
             >
               Passkey hinzufügen
             </button>

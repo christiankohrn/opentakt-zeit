@@ -16,3 +16,6 @@ export function useVisiblePoll(ms: number, fn: () => void) {
     };
   }, [ms, fn]);
 }
+
+/** Ein Urlaubsantrag wurde entschieden: Zähler im Menü neu laden. */
+export const VACATION_EVENT = "ze:vacation";

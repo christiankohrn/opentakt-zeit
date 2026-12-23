@@ -98,8 +98,17 @@ export type Status = {
   org_name: string;
   server_time: string;
   flex_hours: number;
-  total_flex_hours: number;
+  /** Fehlt, solange weder Stichtag noch eigener Startsaldo gesetzt ist. */
+  total_flex_hours: number | null;
   recent_days: DaySummary[];
+};
+
+export type OrgSettings = {
+  bundesland: string;
+  bundesland_name: string;
+  states: Record<string, string>;
+  ledger_from?: string | null;
+  ledger_missing_for: number;
 };
 
 export type WorkModelAssignment = {
@@ -380,6 +389,44 @@ export type UserCreateResult = User & {
   mail_error?: string | null;
 };
 
+export type VacationRequest = {
+  id: number;
+  start: string;
+  end: string;
+  days: number;
+  note: string;
+  status: "open" | "approved" | "rejected" | "withdrawn";
+  decision_note: string;
+  created_at: string;
+};
+
+export type VacationRequestRow = VacationRequest & {
+  user_id: number;
+  display_name: string;
+  department_name: string | null;
+  remaining_year: number;
+  remaining_after: number | null;
+  away: string[];
+  own: boolean;
+};
+
+export type MyVacation = {
+  year: number;
+  allowance: number | null;
+  taken: number;
+  planned: number;
+  remaining: number | null;
+  requests: VacationRequest[];
+  upcoming: { start: string; end: string; days: number }[];
+};
+
+export type PlausibilityDay = {
+  date: string;
+  warnings: string[];
+  first_in: string | null;
+  follow_up: string | null;
+};
+
 export type UpdateInstalled = {
   version: string;
   commit: string | null;
@@ -630,7 +677,7 @@ export const api = {
       }),
     }),
   myDays: (month: string) =>
-    request<{ month: string; days: DaySummary[]; month_flex: number; total_flex: number }>(
+    request<{ month: string; days: DaySummary[]; month_flex: number; total_flex: number | null }>(
       `/api/me/days?month=${month}`,
     ),
   users: () => request<User[]>("/api/hr/users"),
@@ -666,6 +713,23 @@ export const api = {
       confirm_closed?: boolean;
     },
   ) => request<User>(`/api/hr/users/${id}/account`, { method: "PATCH", body: JSON.stringify(body) }),
+  myVacation: () => request<MyVacation>("/api/me/vacation"),
+  vacationPreview: (start: string, end: string) =>
+    request<{ days: number; year: number; remaining_after: number | null }>(
+      `/api/me/vacation-preview?start=${start}&end=${end}`,
+    ),
+  requestVacation: (body: { start: string; end: string; note: string }) =>
+    request<VacationRequest>("/api/me/vacation-requests", { method: "POST", body: JSON.stringify(body) }),
+  withdrawVacation: (id: number) => request(`/api/me/vacation-requests/${id}`, { method: "DELETE" }),
+  vacationRequests: () => request<VacationRequestRow[]>("/api/hr/vacation-requests"),
+  vacationRequestCount: () => request<{ open: number }>("/api/hr/vacation-requests/count"),
+  approveVacation: (id: number, confirmClosed = false) =>
+    request<{ days: number }>(`/api/hr/vacation-requests/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ confirm_closed: confirmClosed }),
+    }),
+  rejectVacation: (id: number, reason: string) =>
+    request(`/api/hr/vacation-requests/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   userLedger: (id: number, year: number) =>
     request<UserLedger>(`/api/hr/users/${id}/ledger?year=${year}`),
   createLedgerEntry: (
@@ -721,14 +785,9 @@ export const api = {
     request(`/api/hr/users/${userId}/days/${day}/model?confirm_closed=${confirmClosed ? "true" : "false"}`, {
       method: "DELETE",
     }),
-  orgSettings: () =>
-    request<{ bundesland: string; bundesland_name: string; states: Record<string, string>; ledger_from?: string | null }>(
-      "/api/hr/settings",
-    ),
+  orgSettings: () => request<OrgSettings>("/api/hr/settings"),
   patchOrgSettings: (body: { bundesland: string; confirm_closed?: boolean; ledger_from?: string | null }) =>
-    request<{ bundesland: string; bundesland_name: string; states: Record<string, string>; ledger_from?: string | null }>(
-      "/api/hr/settings",
-      {
+    request<OrgSettings>("/api/hr/settings", {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
@@ -818,7 +877,7 @@ export const api = {
         issue_count: number;
         days_with_issues: number;
         counts: Record<string, number>;
-        days: { date: string; warnings: string[] }[];
+        days: PlausibilityDay[];
       }[];
     }>(`/api/hr/plausibility?month=${month}`),
   correct: (userId: number, body: Record<string, unknown>) =>

@@ -32,6 +32,13 @@ const ROLE: Record<string, string> = {
   admin: "Admin",
 };
 
+type TabId = "zeiten" | "konten" | "stammdaten";
+
+function parseTab(value: string | null, canManage: boolean): TabId {
+  if (value === "konten" || (value === "stammdaten" && canManage)) return value;
+  return "zeiten";
+}
+
 export default function HrUserMonth() {
   const { user: me } = useAuth();
   const isAdmin = me?.role === "admin";
@@ -95,7 +102,7 @@ export default function HrUserMonth() {
   const [openingHours, setOpeningHours] = useState("0");
   const [openingOn, setOpeningOn] = useState("");
   const [openingMsg, setOpeningMsg] = useState("");
-  const [openingOpen, setOpeningOpen] = useState(false);
+  const [tab, setTab] = useState<TabId>(() => parseTab(params.get("bereich"), canManage));
   const closed = useClosedMonth();
 
   async function reload() {
@@ -137,7 +144,24 @@ export default function HrUserMonth() {
     if (deptParam) base.dept = deptParam;
     if (filterQuery) base.q = filterQuery;
     if (showInactive) base.inaktive = "1";
+    if (tab !== "zeiten") base.bereich = tab;
     return base;
+  }
+
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "zeiten", label: "Zeiten" },
+    { id: "konten", label: "Konten" },
+    ...(canManage ? [{ id: "stammdaten" as const, label: "Stammdaten" }] : []),
+  ];
+
+  function openTab(next: TabId) {
+    setTab(next);
+    // Ungespeicherte Stammdaten bleiben beim Reiterwechsel stehen. Eine neue Adresse würde nachfragen.
+    if (dirty) return;
+    const nextParams = withCarry({ month });
+    delete nextParams.bereich;
+    if (next !== "zeiten") nextParams.bereich = next;
+    setParams(nextParams, { replace: true });
   }
 
   function setMonth(next: string) {
@@ -242,7 +266,64 @@ export default function HrUserMonth() {
     return `/personal?${back.toString()}`;
   }
 
-  const settings = (
+  const absenceForm = (
+      <form
+        className="space-y-2 xl:rounded-2xl xl:border xl:border-line xl:bg-card xl:p-4"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          setAbsMsg("");
+          setAbsConfirm(true);
+        }}
+      >
+        <p className="hidden text-sm font-medium xl:block">Abwesenheit eintragen</p>
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            aria-label="Art der Abwesenheit"
+            className="col-span-2 min-w-0 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
+            value={absKind}
+            onChange={(e) => setAbsKind(e.target.value)}
+          >
+            <option value="vacation">Urlaub</option>
+            <option value="sick">Krankheit</option>
+            <option value="school">Schule</option>
+            <option value="comp_time">Zeitausgleich</option>
+            <option value="holiday">Brückentag (nur diese Person)</option>
+          </select>
+          <label className="block min-w-0 overflow-hidden text-xs text-muted">
+            Von
+            <input
+              type="date"
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-bg px-2 text-sm text-ink"
+              value={absStart}
+              onChange={(e) => setAbsStart(e.target.value)}
+              required
+            />
+          </label>
+          <label className="block min-w-0 overflow-hidden text-xs text-muted">
+            Bis
+            <input
+              type="date"
+              className="mt-1 h-10 w-full rounded-lg border border-line bg-bg px-2 text-sm text-ink"
+              value={absEnd}
+              onChange={(e) => setAbsEnd(e.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <input
+          placeholder="Notiz, optional"
+          className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm"
+          value={absNote}
+          onChange={(e) => setAbsNote(e.target.value)}
+        />
+        {absMsg ? <p className="text-sm text-present">{absMsg}</p> : null}
+        <button type="submit" className="w-full rounded-xl bg-primary py-2 text-sm text-white">
+          Eintragen
+        </button>
+      </form>
+  );
+
+  const masterData = (
     <>
       {user ? (
         <form
@@ -534,7 +615,7 @@ export default function HrUserMonth() {
               {accountMsg}
             </p>
           ) : null}
-          <button type="submit" className="w-full rounded-xl bg-navy py-2 text-sm text-white">
+          <button type="submit" className="w-full rounded-xl bg-primary py-2 text-sm text-white">
             Benutzer speichern
           </button>
         </form>
@@ -552,7 +633,7 @@ export default function HrUserMonth() {
           <button
             type="button"
             disabled={inviteBusy || !account.email.trim()}
-            className="w-full rounded-xl bg-present py-2 text-sm text-white disabled:opacity-60"
+            className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
             onClick={async () => {
               setInviteMsg("");
               setInviteBusy(true);
@@ -639,7 +720,7 @@ export default function HrUserMonth() {
           {accessMsg ? (
             <p className={`text-sm ${accessMsg === "Zugang gespeichert." ? "text-present" : "text-danger"}`}>{accessMsg}</p>
           ) : null}
-          <button type="submit" className="w-full rounded-xl bg-navy py-2 text-sm text-white">
+          <button type="submit" className="w-full rounded-xl bg-primary py-2 text-sm text-white">
             Zugang speichern
           </button>
         </form>
@@ -655,6 +736,7 @@ export default function HrUserMonth() {
         <p className="text-sm font-medium">Arbeitszeitmodell</p>
         <p className="text-xs text-muted">Aktuell: {user?.work_model_name ?? "keins"}</p>
         <select
+          aria-label="Arbeitszeitmodell"
           className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm"
           value={modelId}
           onChange={(e) => setModelId(e.target.value)}
@@ -677,7 +759,7 @@ export default function HrUserMonth() {
           />
         </label>
         {modelMsg ? <p className="text-sm text-present">{modelMsg}</p> : null}
-        <button type="submit" className="w-full rounded-xl bg-navy py-2 text-sm text-white">
+        <button type="submit" className="w-full rounded-xl bg-primary py-2 text-sm text-white">
           Modell setzen
         </button>
         {assignments.length ? (
@@ -704,59 +786,6 @@ export default function HrUserMonth() {
             ))}
           </ul>
         ) : null}
-      </form>
-      <form
-        className="space-y-2 rounded-2xl border border-line bg-card p-4"
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          setAbsMsg("");
-          setAbsConfirm(true);
-        }}
-      >
-        <p className="text-sm font-medium">Abwesenheit</p>
-        <div className="grid grid-cols-2 gap-2">
-          <select
-            className="col-span-2 min-w-0 rounded-lg border border-line bg-bg px-3 py-2 text-sm"
-            value={absKind}
-            onChange={(e) => setAbsKind(e.target.value)}
-          >
-            <option value="vacation">Urlaub</option>
-            <option value="sick">Krankheit</option>
-            <option value="school">Schule</option>
-            <option value="comp_time">Zeitausgleich</option>
-            <option value="holiday">Brückentag (nur diese Person)</option>
-          </select>
-          <label className="block min-w-0 overflow-hidden text-xs text-muted">
-            Von
-            <input
-              type="date"
-              className="mt-1 h-10 w-full rounded-lg border border-line bg-bg px-2 text-sm text-ink"
-              value={absStart}
-              onChange={(e) => setAbsStart(e.target.value)}
-              required
-            />
-          </label>
-          <label className="block min-w-0 overflow-hidden text-xs text-muted">
-            Bis
-            <input
-              type="date"
-              className="mt-1 h-10 w-full rounded-lg border border-line bg-bg px-2 text-sm text-ink"
-              value={absEnd}
-              onChange={(e) => setAbsEnd(e.target.value)}
-              required
-            />
-          </label>
-        </div>
-        <input
-          placeholder="Notiz, optional"
-          className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm"
-          value={absNote}
-          onChange={(e) => setAbsNote(e.target.value)}
-        />
-        {absMsg ? <p className="text-sm text-present">{absMsg}</p> : null}
-        <button type="submit" className="w-full rounded-xl bg-present py-2 text-sm text-white">
-          Eintragen
-        </button>
       </form>
       {isAdmin && user && me?.id !== user.id ? (
         <div className="space-y-2 rounded-2xl border border-danger/40 bg-card p-4">
@@ -822,11 +851,22 @@ export default function HrUserMonth() {
           <p className="mt-2 text-sm">Dieser Monat ist abgeschlossen. Änderungen rechnen die Abschlüsse neu.</p>
         ) : null}
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button type="button" className="text-sm text-present" onClick={() => setOpeningOpen((open) => !open)}>
-          {openingOpen ? "Startkonto schließen" : "Startkonto"}
-        </button>
-        {user ? (
+      <div className="mt-4 flex gap-1 rounded-2xl border border-line bg-card p-1 xl:max-w-lg" role="tablist" aria-label="Bereich">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            className={`flex-1 rounded-xl px-2 py-2 text-sm font-medium ${tab === item.id ? "bg-primary text-white" : "text-muted"}`}
+            onClick={() => openTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {tab === "konten" && user ? (
+        <div className="mt-4 grid items-start gap-3 lg:grid-cols-2">
           <AccountBooks
             userId={userId}
             year={Number(month.slice(0, 4))}
@@ -835,11 +875,8 @@ export default function HrUserMonth() {
             attempt={closed.attempt}
             onChanged={reload}
           />
-        ) : null}
-        {openingOpen ? (
-          <div className="w-full">
           <form
-            className="max-w-lg space-y-2 rounded-2xl border border-line bg-card p-4"
+            className="space-y-2 rounded-2xl border border-line bg-card p-4"
             onSubmit={(e) => {
               e.preventDefault();
               setOpeningMsg("");
@@ -885,15 +922,19 @@ export default function HrUserMonth() {
                 />
               </label>
             </div>
-            <button type="submit" className="rounded-xl bg-navy px-3 py-2 text-sm text-white">
+            <button type="submit" className="rounded-xl bg-primary px-3 py-2 text-sm text-white">
               Startkonto speichern
             </button>
             {openingMsg ? <p className="text-sm text-muted">{openingMsg}</p> : null}
           </form>
-          </div>
-        ) : null}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+        </div>
+      ) : null}
+      {tab === "stammdaten" && canManage ? (
+        <div className="mt-4 grid items-start gap-3 lg:grid-cols-2">{masterData}</div>
+      ) : null}
+      {tab === "zeiten" ? (
+        <>
+      <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
         {canManage ? (
           <button
             type="button"
@@ -919,19 +960,16 @@ export default function HrUserMonth() {
             Zur Prüfung
           </Link>
         )}
-        <Link to="/modelle" className="text-muted">
-          Modelle
-        </Link>
-        <Link to="/abteilungen" className="text-muted">
-          Abteilungen
-        </Link>
-        <Link to="/feiertage" className="text-muted">
-          Feiertage
-        </Link>
       </div>
       {exportMsg ? <p className="mt-2 text-sm text-danger">{exportMsg}</p> : null}
-      <div className="mt-4 flex flex-col gap-3 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-6">
-        <div className="order-2 xl:order-1">
+      <div className="mt-3 flex flex-col gap-3 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-6">
+        {canManage ? (
+          <details className="rounded-2xl border border-line bg-card px-4 py-3 xl:hidden">
+            <summary className="cursor-pointer text-sm font-medium">Abwesenheit eintragen</summary>
+            <div className="mt-3">{absenceForm}</div>
+          </details>
+        ) : null}
+        <div>
           <DayLegend />
           {!user ? <LoadingNote /> : (
           <>
@@ -1040,12 +1078,12 @@ export default function HrUserMonth() {
           </>
           )}
         </div>
-        {canManage ? (
-          <div className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-6">{settings}</div>
-        ) : null}
+        {canManage ? <div className="hidden xl:sticky xl:top-24 xl:block">{absenceForm}</div> : null}
       </div>
+        </>
+      ) : null}
       {modelConfirm ? (
-        <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center">
           <div className="w-full max-w-lg rounded-2xl bg-card p-5 shadow-xl">
             <p className="text-lg font-medium">Modell ändern?</p>
             <p className="mt-1 text-sm text-muted">
@@ -1059,7 +1097,7 @@ export default function HrUserMonth() {
               </button>
               <button
                 type="button"
-                className="flex-1 rounded-xl bg-navy py-2 text-white"
+                className="flex-1 rounded-xl bg-primary py-2 text-white"
                 onClick={() => {
                   void closed.attempt(async (confirmClosed) => {
                     await api.assignUserModel(userId, {
@@ -1149,7 +1187,7 @@ export default function HrUserMonth() {
         />
       ) : null}
       {absConfirm ? (
-        <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center">
           <div className="w-full max-w-lg rounded-2xl bg-card p-5 shadow-xl">
             <p className="text-lg font-medium">
               {absKind === "vacation"
@@ -1175,7 +1213,7 @@ export default function HrUserMonth() {
               </button>
               <button
                 type="button"
-                className="flex-1 rounded-xl bg-present py-2 text-white"
+                className="flex-1 rounded-xl bg-primary py-2 text-white"
                 onClick={() => {
                   void closed.attempt(async (confirmClosed) => {
                     await api.createAbsences(userId, {

@@ -3,15 +3,21 @@
 @theme {
   --font-sans: "Segoe UI", system-ui, sans-serif;
   --color-ink: #002246;
-  --color-muted: #5a6b7d;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --color-muted: #526274;
   --color-bg: #f2f5f9;
   --color-card: #ffffff;
   --color-line: #d5deea;
   --color-present: #004d9d;
+  /* Flächen für Knöpfe mit weißer Schrift, in beiden Farbmodi gleich. */
+  --color-primary: #004d9d;
+  --color-break: #935a00;
+  --color-alert: #c9302c;
   --color-navy: #002246;
   --color-nav: #002246;
-  --color-pause: #d58512;
-  --color-away: #5a6b7d;
+  --color-pause: #935a00;
+  --color-away: #526274;
   --color-danger: #c9302c;
   --color-ok: #1f7a4d;
   --color-sat: #b0894a;

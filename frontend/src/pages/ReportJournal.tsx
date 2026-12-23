@@ -83,7 +83,7 @@ function AccountFooter({ accounts }: { accounts: JournalAccounts }) {
           </tr>
         </tbody>
       </table>
-      <p className="max-w-xs px-2 py-1 text-[11px] text-muted">
+      <p className="max-w-xs px-2 py-1 text-xs text-muted">
         Resturlaub = Jahresanspruch - genommen - geplant + manuelle Buchungen. Ohne Anspruch am Stammsatz bleibt Resturlaub leer.
       </p>
     </div>
@@ -212,6 +212,7 @@ export default function ReportJournal() {
         >
           <input
             type="month"
+            aria-label="Monat"
             value={month}
             onChange={(e) => setFilter(e.target.value, selectedIds)}
             className="month-compact shrink-0 rounded-lg border border-line bg-card px-2 py-1 text-sm"
@@ -227,7 +228,7 @@ export default function ReportJournal() {
       {mailMsg ? <p className="mt-3 text-sm text-muted">{mailMsg}</p> : null}
       {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
       {pdfChoice ? (
-        <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center">
           <div className="w-full max-w-lg rounded-2xl bg-card p-5 shadow-xl" role="dialog" aria-labelledby="journal-pdf-title">
             <p id="journal-pdf-title" className="text-lg font-medium">
               PDF herunterladen
@@ -242,7 +243,7 @@ export default function ReportJournal() {
               <button type="button" className="flex-1 rounded-xl border border-line py-2" onClick={() => downloadPdf(true)}>
                 Nur ohne E-Mail
               </button>
-              <button type="button" className="flex-1 rounded-xl bg-present py-2 text-white" onClick={() => downloadPdf(false)}>
+              <button type="button" className="flex-1 rounded-xl bg-primary py-2 text-white" onClick={() => downloadPdf(false)}>
                 Alle
               </button>
             </div>
@@ -262,7 +263,7 @@ export default function ReportJournal() {
           <div className="mt-2 inline-block max-w-full">
           <div className="overflow-x-auto rounded-xl border border-line print:border-0">
             <table className="w-max text-left text-xs">
-              <thead className="bg-nav text-[10px] text-white">
+              <thead className="bg-nav text-xs text-white">
                 <tr>
                   <th className="px-1.5 py-1" rowSpan={2}>Datum</th>
                   <th className="px-1.5 py-1 text-center" colSpan={3}>Arbeitszeit</th>
@@ -288,7 +289,7 @@ export default function ReportJournal() {
                 {journal.rows.map((row, index) => {
                   const summary =
                     row.type === "month"
-                      ? "bg-navy font-semibold text-white"
+                      ? "bg-primary font-semibold text-white"
                       : row.type === "week"
                         ? "bg-line font-semibold"
                         : "bg-card";

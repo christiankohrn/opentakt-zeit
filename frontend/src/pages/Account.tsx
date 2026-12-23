@@ -98,7 +98,7 @@ export default function Account() {
         </label>
         {err ? <p className="text-sm text-danger">{err}</p> : null}
         {msg ? <p className="text-sm text-present">{msg}</p> : null}
-        <button type="submit" disabled={busy} className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60">
+        <button type="submit" disabled={busy} className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60">
           {busy ? "…" : "Passwort speichern"}
         </button>
       </form>

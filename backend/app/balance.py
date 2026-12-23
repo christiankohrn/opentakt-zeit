@@ -151,25 +151,40 @@ def month_days(db: Session, user: User, year: int, month: int) -> list[dict]:
     return days_in_range(db, user, start, last)
 
 
-def account_hours(db: Session, user: User, when=None, month: str | None = None) -> tuple[float, float]:
-    from app.closings import flex_as_of, month_delta
+def _with_model(db: Session, user: User) -> User:
+    if user.work_model is not None:
+        return user
+    return db.scalar(select(User).options(selectinload(User.work_model)).where(User.id == user.id)) or user
 
-    if user.work_model is None:
-        user = db.scalar(select(User).options(selectinload(User.work_model)).where(User.id == user.id)) or user
-    local = as_local(when or now_utc())
-    today = local.date()
-    last = employment_end(user, today)
-    total = flex_as_of(db, user, last)
+
+def month_flex_hours(db: Session, user: User, when=None, month: str | None = None) -> float:
+    from app.closings import month_delta
+
+    today = as_local(when or now_utc()).date()
     if month:
         year, mon = (int(part) for part in month.split("-"))
     else:
         year, mon = today.year, today.month
-    return month_delta(db, user, year, mon, today), total
+    return month_delta(db, _with_model(db, user), year, mon, today)
 
 
-def month_flex_hours(db: Session, user: User, when=None) -> float:
-    month, _total = account_hours(db, user, when)
-    return month
+def account_hours(db: Session, user: User, when=None, month: str | None = None) -> tuple[float, float]:
+    from app.closings import flex_as_of
+
+    user = _with_model(db, user)
+    last = employment_end(user, as_local(when or now_utc()).date())
+    return month_flex_hours(db, user, when, month), flex_as_of(db, user, last)
+
+
+def own_account_hours(
+    db: Session, user: User, when=None, month: str | None = None
+) -> tuple[float, float | None]:
+    """Monat und Gesamtsaldo, wie die Person selbst sie sieht. Ohne Stichtag kein Gesamtsaldo."""
+    from app.closings import total_known
+
+    if total_known(db, user):
+        return account_hours(db, user, when, month)
+    return month_flex_hours(db, user, when, month), None
 
 
 def format_hm(hours: float, signed: bool = False) -> str:

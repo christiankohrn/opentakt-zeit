@@ -56,7 +56,7 @@ export default function ForgotPassword() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-xl bg-present py-3.5 font-medium text-white disabled:opacity-60"
+            className="w-full rounded-xl bg-primary py-3.5 font-medium text-white disabled:opacity-60"
           >
             {busy ? "Senden …" : "Link senden"}
           </button>

@@ -14,7 +14,7 @@ const ENTRIES: { label: string; swatch: string; title?: string }[] = [
 
 export default function PlannerLegend() {
   return (
-    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
       {ENTRIES.map((entry) => (
         <span key={entry.label} className="inline-flex items-center gap-1.5" title={entry.title}>
           <span className={`inline-block h-2.5 w-2.5 rounded-sm ${entry.swatch}`} />

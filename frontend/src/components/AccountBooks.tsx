@@ -38,8 +38,6 @@ export default function AccountBooks({
   onChanged: () => Promise<void>;
 }) {
   const [ledger, setLedger] = useState<UserLedger | null>(null);
-  const [timeOpen, setTimeOpen] = useState(false);
-  const [vacationOpen, setVacationOpen] = useState(false);
   const [timeDay, setTimeDay] = useState(isoDate);
   const [timeAmount, setTimeAmount] = useState("");
   const [timeReason, setTimeReason] = useState("");
@@ -60,9 +58,8 @@ export default function AccountBooks({
   }
 
   useEffect(() => {
-    if (!timeOpen && !vacationOpen) return;
     void load().catch((err: unknown) => setMsg(err instanceof Error ? err.message : "Konto konnte nicht geladen werden."));
-  }, [userId, year, timeOpen, vacationOpen]);
+  }, [userId, year]);
 
   async function book(
     kind: "time" | "vacation",
@@ -93,16 +90,7 @@ export default function AccountBooks({
 
   return (
     <>
-      <button type="button" className="text-sm text-present" onClick={() => setTimeOpen((open) => !open)}>
-        {timeOpen ? "Zeitkonto schließen" : "Zeitkonto"}
-      </button>
-      <button type="button" className="text-sm text-present" onClick={() => setVacationOpen((open) => !open)}>
-        {vacationOpen ? "Urlaubskonto schließen" : "Urlaubskonto"}
-      </button>
-      {timeOpen || vacationOpen || msg ? (
-      <div className="w-full space-y-2">
-      {timeOpen ? (
-      <section className="max-w-lg space-y-3 rounded-2xl border border-line bg-card p-4">
+      <section className="space-y-3 rounded-2xl border border-line bg-card p-4">
         <p className="text-sm font-medium">Zeitkonto {year}</p>
         <ul className="space-y-1 text-sm">
           {ledger?.opening_balance_on ? (
@@ -161,7 +149,7 @@ export default function AccountBooks({
             Grund
             <input value={timeReason} onChange={(e) => setTimeReason(e.target.value)} placeholder="Auszahlung" className={`${field} w-full`} />
           </label>
-          <button type="submit" className="h-10 rounded-xl bg-navy px-4 text-sm text-white">Buchen</button>
+          <button type="submit" className="h-10 rounded-xl bg-primary px-4 text-sm text-white">Buchen</button>
         </form>
         <div className="border-t border-line pt-3">
           <p className="text-sm font-medium">Einstellungen</p>
@@ -192,7 +180,7 @@ export default function AccountBooks({
               Kappung der Plus-Stunden
               <input value={capInput} onChange={(e) => setCapInput(e.target.value)} placeholder="keine" className={`${field} w-36`} />
             </label>
-            <button type="submit" className="h-10 rounded-xl bg-navy px-4 text-sm text-white">Speichern</button>
+            <button type="submit" className="h-10 rounded-xl bg-primary px-4 text-sm text-white">Speichern</button>
           </form>
           <p className="mt-2 text-xs text-muted">
             Leer lassen für keine Kappung. Ist ein Wert gesetzt und steht das Konto am Monatsende höher,
@@ -225,9 +213,7 @@ export default function AccountBooks({
           </p>
         </div>
       </section>
-      ) : null}
-      {vacationOpen ? (
-      <section className="max-w-lg space-y-3 rounded-2xl border border-line bg-card p-4">
+      <section className="space-y-3 rounded-2xl border border-line bg-card p-4">
         <p className="text-sm font-medium">Urlaubskonto {year}</p>
         <ul className="space-y-1 text-sm">
           {ledger?.vacation_allowance != null ? (
@@ -298,12 +284,13 @@ export default function AccountBooks({
             Grund
             <input value={vacReason} onChange={(e) => setVacReason(e.target.value)} placeholder="Korrektur" className={`${field} w-full`} />
           </label>
-          <button type="submit" className="h-10 rounded-xl bg-navy px-4 text-sm text-white">Buchen</button>
+          <button type="submit" className="h-10 rounded-xl bg-primary px-4 text-sm text-white">Buchen</button>
         </form>
       </section>
-      ) : null}
-      {msg ? <p className="max-w-lg text-sm text-muted">{msg}</p> : null}
-      </div>
+      {msg ? (
+        <p className="text-sm text-muted" role="status">
+          {msg}
+        </p>
       ) : null}
     </>
   );

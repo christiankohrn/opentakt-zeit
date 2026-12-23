@@ -111,6 +111,15 @@ def calc_start(db: Session, user: User) -> date:
     return personal
 
 
+def total_known(db: Session, user: User) -> bool:
+    """Ob der Gesamtsaldo einen gewollten Anfang hat: Stichtag oder eigener Startsaldo.
+
+    Fehlt beides, zählt er ab dem Eintritt und damit auch Jahre, in denen noch
+    niemand hier gestempelt hat.
+    """
+    return user.opening_balance_on is not None or ledger_from(db) is not None
+
+
 def first_closable(db: Session, user: User) -> tuple[int, int]:
     day = calc_start(db, user)
     return day.year, day.month

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import current_user, require_admin
-from app.balance import account_hours, format_flex
+from app.balance import format_flex, own_account_hours
 from app.database import get_db
 from app.esp_display import DEFAULT_OK_LINE1, DEFAULT_OK_LINE2, LINE_MAX, punch_values, render_line
 from app.esp_service import (
@@ -89,9 +89,9 @@ def _lines(db: Session, *, display_name: str | None, kind: str | None, punch: Pu
     account_user = db.get(User, punch.user_id) if punch is not None else None
     if account_user and punch:
         try:
-            month_h, total_h = account_hours(db, account_user, punch.server_time)
+            month_h, total_h = own_account_hours(db, account_user, punch.server_time)
             flex_month = format_flex(month_h)
-            flex_total = format_flex(total_h)
+            flex_total = format_flex(total_h) if total_h is not None else ""
         except Exception:
             log.exception("esp flex display failed")
     values = punch_values(

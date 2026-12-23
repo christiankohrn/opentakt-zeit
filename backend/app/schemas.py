@@ -85,7 +85,7 @@ class StatusOut(BaseModel):
     org_name: str
     server_time: datetime
     flex_hours: float = 0
-    total_flex_hours: float = 0
+    total_flex_hours: Optional[float] = None
     recent_days: list[dict] = Field(default_factory=list)
 
 
@@ -215,6 +215,20 @@ class AccountEntryIn(BaseModel):
     amount: float
     reason: str = Field(min_length=2, max_length=200)
     confirm_closed: bool = False
+
+
+class VacationRequestIn(BaseModel):
+    start: date
+    end: date
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+class VacationApproveIn(BaseModel):
+    confirm_closed: bool = False
+
+
+class VacationRejectIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
 
 
 class AbsenceRangeIn(BaseModel):
@@ -359,6 +373,8 @@ class OrgSettingsOut(BaseModel):
     bundesland_name: str
     states: dict[str, str]
     ledger_from: Optional[date] = None
+    # Aktive Personen ohne Stichtag und ohne eigenen Startsaldo: Sie sehen keinen Gesamtsaldo.
+    ledger_missing_for: int = 0
 
 
 class ClosingMonthIn(BaseModel):

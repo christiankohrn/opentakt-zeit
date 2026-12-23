@@ -60,7 +60,7 @@ export default function ConfirmDialog({
           </button>
           <button
             type="button"
-            className={`flex-1 rounded-xl py-2 text-white disabled:opacity-60 ${danger ? "bg-danger" : "bg-navy"}`}
+            className={`flex-1 rounded-xl py-2 text-white disabled:opacity-60 ${danger ? "bg-alert" : "bg-primary"}`}
             disabled={busy || confirmDisabled}
             onClick={onConfirm}
           >

@@ -75,6 +75,8 @@ SSH danach als **`deploy`**, nicht dauerhaft als root. Sudo ist auf Dienst-Komma
 
 Seed-Passwort umgehend notieren und die Datei nur lokal belassen. Der Seed legt nur den Administrator an; beim ersten Login muss ein eigenes Passwort vergeben werden. Weitere Benutzer in der UI anlegen; SMTP/LDAP in `config.toml` bei Bedarf.
 
+Danach in der UI unter Einstellungen → Abrechnung & Import den Stichtag „Abrechnung ab“ eintragen, meist der erste Tag mit Stempelungen in der App. Ohne ihn zählt das Zeitkonto ab dem Eintritt, und Mitarbeitende sehen keinen Gesamtsaldo.
+
 ```bash
 sudo journalctl -u zeiterfassung -n 200 --no-pager
 curl -fsS https://zeit.firma.de/api/health

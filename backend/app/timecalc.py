@@ -857,6 +857,19 @@ def summarize_day(
             last_out = t
 
     day_end = _as_minute(min(now, end_utc))
+    # Das vergessene Gehen gehört zum Tag des Kommens. Spätere Tage ohne eigene
+    # Buchung melden es nicht noch einmal.
+    forgotten_before = (
+        prev_state in {"in", "break"}
+        and not events
+        and now >= end_utc
+        and not prepared.continues_after(end_utc)
+    )
+    if forgotten_before:
+        open_in = None
+        open_break = None
+        first_in = None
+        span_open = None
     # Ein noch nicht begonnener Tag erbt die offene Schicht nicht. Sonst steht dort
     # 00:00 offen und die Dauer läuft von der Zukunft bis jetzt rückwärts.
     if now < start_utc and not events:
@@ -967,6 +980,8 @@ def summarize_day(
         "absence": None,
         "calendar": None,
         "weekday": day.weekday(),
+        # Neues Kommen, obwohl davor noch offen war: Die Zeiten hängen am vergessenen Gehen.
+        "after_forgotten": prev_state in {"in", "break"} and bool(events) and events[0].kind == "in",
         "shift": " · ".join(shift_names) if shift_names else None,
         "punches": [punch_row(p) for p in all_in_day],
     }
@@ -1020,7 +1035,7 @@ def summarize_day(
     if (
         result["soll_hours"] > 0
         and not events
-        and prev_state == "away"
+        and (prev_state == "away" or forgotten_before)
         and not off
         and day < today
         and not (absence is not None and absence.kind == "comp_time")

@@ -4,6 +4,7 @@ import csv
 import io
 import json
 from datetime import date, datetime, timedelta
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -41,6 +42,7 @@ from app.models import (
     Punch,
     TotpBackupCode,
     User,
+    VacationRequest,
     WebAuthnCredential,
     WorkModel,
     WorkModelAssignment,
@@ -634,6 +636,8 @@ def _drop_user_rows(db: Session, user: User, actor: User) -> None:
     db.execute(delete(Punch).where(Punch.user_id == uid))
     db.execute(update(Absence).where(Absence.created_by_id == uid).values(created_by_id=actor.id))
     db.execute(delete(Absence).where(Absence.user_id == uid))
+    db.execute(update(VacationRequest).where(VacationRequest.decided_by_id == uid).values(decided_by_id=None))
+    db.execute(delete(VacationRequest).where(VacationRequest.user_id == uid))
     db.execute(update(DayAcceptance).where(DayAcceptance.accepted_by_id == uid).values(accepted_by_id=actor.id))
     db.execute(delete(DayAcceptance).where(DayAcceptance.user_id == uid))
     db.execute(update(MonthClosing).where(MonthClosing.closed_by_id == uid).values(closed_by_id=None))
@@ -893,11 +897,18 @@ def _settings_out(db: Session, code: str) -> OrgSettingsOut:
     from app.models import OrgSettings
 
     row = db.get(OrgSettings, 1)
+    ledger_from = row.ledger_from if row else None
+    missing = 0
+    if ledger_from is None:
+        missing = db.scalar(
+            select(func.count(User.id)).where(User.active.is_(True), User.opening_balance_on.is_(None))
+        )
     return OrgSettingsOut(
         bundesland=code,
         bundesland_name=STATES.get(code, code),
         states=STATES,
-        ledger_from=row.ledger_from if row else None,
+        ledger_from=ledger_from,
+        ledger_missing_for=missing or 0,
     )
 
 
@@ -1297,7 +1308,7 @@ def correct(
         kind=payload.kind,
         server_time=server_time,
         source="correction",
-        client_event_id=f"corr-{actor.id}-{int(now_utc().timestamp())}-{user_id}",
+        client_event_id=f"corr-{uuid4().hex}",
         note=payload.reason,
         replaces_id=payload.punch_id,
     )
@@ -1979,10 +1990,21 @@ def plausibility(
                 model_override=day_models.get(cur),
             )
             issues = [w for w in summary["warnings"] if w in counts or w.startswith("break_short:")]
-            if issues:
+            cause = flagged[-1] if flagged and "checkout_missing" in flagged[-1]["warnings"] else None
+            if issues and summary["after_forgotten"] and cause is not None:
+                # Folge des vergessenen Gehens: steht bei der Ursache, nicht als eigener Hinweis.
+                cause["follow_up"] = summary["date"]
+            elif issues:
                 for w in issues:
                     counts[w] = counts.get(w, 0) + 1
-                flagged.append({"date": summary["date"], "warnings": issues})
+                flagged.append(
+                    {
+                        "date": summary["date"],
+                        "warnings": issues,
+                        "first_in": summary["first_in"],
+                        "follow_up": None,
+                    }
+                )
             cur += timedelta(days=1)
         total = sum(counts.values())
         if total == 0:

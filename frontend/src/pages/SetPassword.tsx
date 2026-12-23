@@ -71,7 +71,7 @@ export default function SetPassword() {
       <AuthScreen title="Passwort gespeichert." lead="Du kannst dich jetzt mit deinem Benutzernamen anmelden.">
         <Link
           to="/login"
-          className="block rounded-xl bg-present py-3.5 text-center font-medium text-white"
+          className="block rounded-xl bg-primary py-3.5 text-center font-medium text-white"
         >
           Zur Anmeldung
         </Link>
@@ -116,7 +116,7 @@ export default function SetPassword() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-xl bg-present py-3.5 font-medium text-white disabled:opacity-60"
+            className="w-full rounded-xl bg-primary py-3.5 font-medium text-white disabled:opacity-60"
           >
             {busy ? "Speichern …" : "Passwort speichern"}
           </button>

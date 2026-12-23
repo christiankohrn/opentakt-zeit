@@ -16,7 +16,7 @@ from app.database import SessionLocal, ensure_schema
 from app.dfcom_poll import start_background, stop_background
 from app.models import User
 from app.names import compose_display_name, split_person_name
-from app.routers import auth, booking_import, dfcom_api, esp_terminal, health, hr, me, reports, terminals, update
+from app.routers import auth, booking_import, dfcom_api, esp_terminal, health, hr, me, reports, terminals, update, vacation
 from app.routers.health import APP_VERSION
 from app.seed import seed_if_empty
 
@@ -112,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api")
     app.include_router(me.router, prefix="/api")
     app.include_router(hr.router, prefix="/api")
+    app.include_router(vacation.router, prefix="/api")
     app.include_router(reports.router, prefix="/api")
     app.include_router(dfcom_api.router, prefix="/api")
     app.include_router(esp_terminal.router, prefix="/api")

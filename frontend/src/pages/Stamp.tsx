@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, type PunchKind, type Status } from "../api";
+import LedgerHint from "../components/LedgerHint";
 import LoadingNote from "../components/LoadingNote";
 import { useVisiblePoll } from "../live";
 import { enqueue, newEventId, readQueue, writeQueue } from "../offline";
-import { bookingText, daySurfaceClass, deltaTone, formatDayLabel, hoursTone, isoDate, signedHours, warnLabel } from "../labels";
+import { bookingText, daySurfaceClass, deltaTone, formatDayLabel, formatDays, hoursTone, isoDate, signedHours, warnLabel } from "../labels";
 
 const LABELS: Record<PunchKind, string> = {
   in: "Kommen",
@@ -26,6 +27,7 @@ export default function Stamp() {
   const [clock, setClock] = useState(() => new Date());
   const [pending, setPending] = useState(0);
   const [ready, setReady] = useState(false);
+  const [vacationLeft, setVacationLeft] = useState<number | null>(null);
 
   const refresh = useCallback(async (quiet = false) => {
     try {
@@ -83,6 +85,13 @@ export default function Stamp() {
     };
   }, [flush, refresh]);
 
+  useEffect(() => {
+    void api
+      .myVacation()
+      .then((r) => setVacationLeft(r.remaining))
+      .catch(() => undefined);
+  }, []);
+
   const pollStatus = useCallback(() => {
     void refresh(true);
   }, [refresh]);
@@ -122,11 +131,12 @@ export default function Stamp() {
   const time = clock.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const dateLabel = formatDayLabel(isoDate(clock), "long");
   const flex = status?.flex_hours ?? 0;
-  const totalFlex = status?.total_flex_hours ?? 0;
+  const totalFlex = status?.total_flex_hours ?? null;
   const recent = [...(status?.recent_days ?? [])].reverse();
 
   return (
     <div className="pt-6 md:mx-auto md:max-w-4xl md:pt-4">
+      <LedgerHint className="mb-6" />
       <div className="md:grid md:grid-cols-[1fr_minmax(16rem,20rem)] md:items-center md:gap-10">
         <div>
           <p className="text-center text-5xl font-light tracking-tight sm:text-6xl md:text-left md:text-7xl">{time}</p>
@@ -137,16 +147,26 @@ export default function Stamp() {
             <p className="mt-3 text-2xl font-medium">{status?.display_name ?? "…"}</p>
             <p className="mt-2 text-muted">{copy.hint}</p>
             <p className="mt-6 text-xs uppercase tracking-widest text-muted">Stundenkonto</p>
-            <div className="mt-2 grid grid-cols-2 gap-4 md:max-w-sm">
+            <div className={`mt-2 grid gap-4 md:max-w-sm ${totalFlex === null ? "" : "grid-cols-2"}`}>
               <div>
                 <p className={`text-3xl font-medium tabular-nums ${hoursTone(flex)}`}>{signedHours(flex)}</p>
                 <p className="mt-1 text-xs text-muted">dieser Monat</p>
               </div>
-              <div>
-                <p className={`text-3xl font-medium tabular-nums ${hoursTone(totalFlex)}`}>{signedHours(totalFlex)}</p>
-                <p className="mt-1 text-xs text-muted">gesamt</p>
-              </div>
+              {totalFlex !== null ? (
+                <div>
+                  <p className={`text-3xl font-medium tabular-nums ${hoursTone(totalFlex)}`}>{signedHours(totalFlex)}</p>
+                  <p className="mt-1 text-xs text-muted">gesamt</p>
+                </div>
+              ) : null}
             </div>
+            {status && totalFlex === null ? (
+              <p className="mt-3 text-xs text-muted">Der Gesamtsaldo folgt, sobald der Stichtag eingetragen ist.</p>
+            ) : null}
+            {vacationLeft !== null ? (
+              <Link to="/mein-urlaub" className="mt-5 inline-block text-sm text-present">
+                Noch {formatDays(vacationLeft)} Urlaub
+              </Link>
+            ) : null}
           </div>
           ) : (
             <LoadingNote className="mt-8 text-center md:text-left" />
@@ -166,9 +186,9 @@ export default function Stamp() {
                 onClick={() => stamp(kind)}
                 className={`min-h-16 rounded-2xl px-4 py-4 text-xl font-medium text-white ${
                   kind === "in" || kind === "break_end"
-                    ? "bg-present"
+                    ? "bg-primary"
                     : kind === "break_start"
-                      ? "bg-pause"
+                      ? "bg-break"
                       : "bg-navy"
                 }`}
               >

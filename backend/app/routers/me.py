@@ -10,7 +10,7 @@ from webauthn import options_to_json
 from webauthn.helpers import bytes_to_base64url
 
 from app.auth import as_local, bump_session_rev, current_user, local_day_bounds, now_utc, write_session
-from app.balance import account_hours, days_in_range, month_days
+from app.balance import days_in_range, month_days, own_account_hours
 from app.config import get_config
 from app.database import get_db
 from app.models import AuditEvent, Punch, User, WebAuthnCredential
@@ -78,7 +78,7 @@ def status(request: Request, db: Session = Depends(get_db)):
     today = as_local(now_utc()).date()
     month_start = today.replace(day=1)
     recent_start = today - timedelta(days=6)
-    month_flex, total_flex = account_hours(db, user)
+    month_flex, total_flex = own_account_hours(db, user)
     days = days_in_range(db, user, min(month_start, recent_start), today)
     recent = [d for d in days if str(d.get("date", "")) >= recent_start.isoformat()]
     return StatusOut(
@@ -134,7 +134,7 @@ def my_days(
 ):
     user = _load_user(db, current_user(request, db).id)
     year, mon = (int(x) for x in month.split("-"))
-    month_flex, total_flex = account_hours(db, user, month=month)
+    month_flex, total_flex = own_account_hours(db, user, month=month)
     return {
         "month": month,
         "days": month_days(db, user, year, mon),

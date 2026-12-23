@@ -2,7 +2,11 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, type DfcomSettings, type EspTerminalSettings, type ImportTokenSettings, type SecurityPolicyValue, type SmtpSettings, type UpdateStatus } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
-import { IconAlert, IconCheck, IconDownload, IconInfo } from "../components/Icons";
+import { useAuth } from "../auth";
+import { IconAlert, IconCheck, IconChevron, IconDownload, IconInfo } from "../components/Icons";
+import HrCalendar from "./HrCalendar";
+import HrDepartments from "./HrDepartments";
+import HrModels from "./HrModels";
 import PasswordField from "../components/PasswordField";
 import LoadingNote from "../components/LoadingNote";
 
@@ -20,18 +24,61 @@ const POLICY_LABELS: Record<SecurityPolicyValue, string> = {
   any: "2FA oder Passkey erforderlich",
 };
 
-const TABS = [
-  { id: "sicherheit", label: "Sicherheit" },
-  { id: "mail", label: "Mail" },
-  { id: "terminals", label: "Terminals" },
-  { id: "update", label: "Update" },
-] as const;
+type TabId =
+  | "modelle"
+  | "abteilungen"
+  | "feiertage"
+  | "abrechnung"
+  | "sicherheit"
+  | "mail"
+  | "terminals"
+  | "update";
 
-type TabId = (typeof TABS)[number]["id"];
+const TABS: { id: TabId; label: string; hint: string; admin?: boolean }[] = [
+  { id: "modelle", label: "Arbeitszeitmodelle", hint: "Sollstunden, Pausen, Schichten" },
+  { id: "abteilungen", label: "Abteilungen", hint: "Personen gruppieren" },
+  { id: "feiertage", label: "Feiertage", hint: "Bundesland, freie Tage" },
+  { id: "abrechnung", label: "Abrechnung & Import", hint: "Stichtag, Buchungen übernehmen", admin: true },
+  { id: "sicherheit", label: "Anmeldung", hint: "Zweite Stufe je Rolle", admin: true },
+  { id: "mail", label: "E-Mail", hint: "Versand von Zugängen und Journalen", admin: true },
+  { id: "terminals", label: "Terminals", hint: "Stempelgeräte verbinden", admin: true },
+  { id: "update", label: "Update", hint: "Neue Version installieren", admin: true },
+];
 
-function parseTab(value: string | null): TabId {
-  if (value === "mail" || value === "terminals" || value === "sicherheit" || value === "update") return value;
-  return "sicherheit";
+function TabContent({ id }: { id: TabId }) {
+  switch (id) {
+    case "modelle":
+      return <HrModels />;
+    case "abteilungen":
+      return <HrDepartments />;
+    case "feiertage":
+      return <HrCalendar />;
+    case "abrechnung":
+      return (
+        <div className="space-y-3">
+          <LedgerCard />
+          <ImportCard />
+        </div>
+      );
+    case "sicherheit":
+      return <SecurityPolicyCard />;
+    case "mail":
+      return <MailCard />;
+    case "terminals":
+      return (
+        <>
+          <p className="mb-3 text-sm text-muted">
+            ESP-Geräte und optionales Datafox-Polling (DFCom). HTTP-Stempeln bleibt parallel nutzbar.
+          </p>
+          <EspCard />
+          <div className="mt-3">
+            <DfcomCard />
+          </div>
+        </>
+      );
+    case "update":
+      return <UpdateCard />;
+  }
 }
 
 function SecurityPolicyCard() {
@@ -104,7 +151,7 @@ function SecurityPolicyCard() {
         type="button"
         disabled={busy}
         onClick={() => void save()}
-        className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
+        className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
       >
         {busy ? "…" : "Richtlinie speichern"}
       </button>
@@ -283,7 +330,7 @@ function MailCard() {
           {form.ready ? "Versand ist bereit." : "Zum Versand braucht es Host, Absender und den Haken „aktiv“."}
           {form.source === "config" ? " Aktuell gelten die Werte aus der Server-Config, bis du hier speicherst." : ""}
         </p>
-        <button type="submit" disabled={busy} className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60">
+        <button type="submit" disabled={busy} className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60">
           {busy ? "…" : "Mailserver speichern"}
         </button>
       </form>
@@ -501,7 +548,7 @@ function EspCard() {
           type="button"
           disabled={busy}
           onClick={() => void saveEsp()}
-          className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
+          className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
         >
           Secret und Display speichern
         </button>
@@ -840,7 +887,7 @@ function DfcomCard() {
           type="button"
           disabled={busy}
           onClick={() => void saveDfcom()}
-          className="w-full rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
+          className="w-full rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
         >
           Polling speichern
         </button>
@@ -1028,7 +1075,7 @@ function ImportCard() {
           type="button"
           disabled={busy}
           onClick={() => void save()}
-          className="flex-1 rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60"
+          className="flex-1 rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60"
         >
           Speichern
         </button>
@@ -1228,7 +1275,7 @@ function UpdateCard() {
   // Bei eigenen Ständen wäre „Update“ falsch: GitHub ist dort nicht neuer.
   const replaces = status.comparison === "ahead" || status.comparison === "diverged";
   const log = status.update.log_tail ?? [];
-  const primary = "flex-1 rounded-xl bg-navy py-2 text-sm text-white disabled:opacity-60";
+  const primary = "flex-1 rounded-xl bg-primary py-2 text-sm text-white disabled:opacity-60";
   const secondary = "flex-1 rounded-xl border border-line py-2 text-sm disabled:opacity-60";
 
   return (
@@ -1366,7 +1413,7 @@ function LedgerCard() {
       setMsg(
         next.ledger_from
           ? `Abrechnung ab ${formatLedgerDay(next.ledger_from)}.`
-          : "Abrechnung ab dem Eintritt.",
+          : "Kein Stichtag eingetragen.",
       );
     } catch (err) {
       setWarn(false);
@@ -1390,7 +1437,11 @@ function LedgerCard() {
       <p className="text-sm font-medium">Abrechnung ab</p>
       <p className="text-xs text-muted">
         Ab diesem Tag wird der Saldo gerechnet und können Monate abgeschlossen werden. Der Eintritt darf früher liegen
-        und bleibt für Jubiläen gespeichert. Leer lassen rechnet ab dem Eintritt.
+        und bleibt für Jubiläen gespeichert.
+      </p>
+      <p className="text-xs text-muted">
+        Ohne Stichtag zählt das Zeitkonto ab dem Eintritt, und Mitarbeitende sehen ihren Gesamtsaldo nur, wenn für sie
+        ein eigener Startsaldo mit Datum eingetragen ist.
       </p>
       <label className="block text-sm">
         Stichtag
@@ -1401,7 +1452,7 @@ function LedgerCard() {
           className="mt-1 block rounded-lg border border-line bg-bg px-2 py-1"
         />
       </label>
-      <button type="submit" disabled={busy} className="rounded-xl bg-navy px-3 py-2 text-sm text-white">
+      <button type="submit" disabled={busy} className="rounded-xl bg-primary px-3 py-2 text-sm text-white">
         {busy ? "Speichern …" : "Stichtag speichern"}
       </button>
       {msg ? <p className="text-sm text-muted">{msg}</p> : null}
@@ -1431,6 +1482,7 @@ function LedgerCard() {
               <div className="space-y-2 text-ink">
                 <p className="font-medium text-danger">Ohne Stichtag rechnet die Abrechnung wieder ab dem Eintritt.</p>
                 <p>Vorhandene Abschlüsse werden neu gerechnet. Bei langen Beschäftigungen dauert das sehr lange.</p>
+                <p>Mitarbeitende ohne eigenen Startsaldo sehen dann keinen Gesamtsaldo mehr.</p>
               </div>
             )
           }
@@ -1441,58 +1493,63 @@ function LedgerCard() {
 }
 
 export default function Settings() {
-  const [params, setParams] = useSearchParams();
-  const tab = parseTab(params.get("tab"));
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  const tabs = TABS.filter((item) => !item.admin || user?.role === "admin");
+  const chosen = tabs.find((item) => item.id === params.get("tab"));
+  // Am Desktop steht immer ein Bereich offen, auf dem Handy zuerst die Liste.
+  const current = chosen ?? tabs[0];
+  // Besuchte Bereiche bleiben im Hintergrund, damit halbe Eingaben den Wechsel überstehen.
+  const [visited, setVisited] = useState<TabId[]>([]);
 
-  function setTab(next: TabId) {
-    setParams({ tab: next }, { replace: true });
-  }
+  useEffect(() => {
+    setVisited((cur) => (cur.includes(current.id) ? cur : [...cur, current.id]));
+  }, [current.id]);
 
   return (
-    <div className="pt-2 md:max-w-2xl">
-      <Link to="/personal" className="text-sm text-muted">
-        ← Personal
-      </Link>
-      <h1 className="mt-2 text-xl font-medium">Einstellungen</h1>
-      <div className="mt-4 flex gap-1 rounded-2xl border border-line bg-card p-1">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`flex-1 rounded-xl px-2 py-2 text-sm font-medium ${
-              tab === item.id ? "bg-present text-white" : "text-muted"
-            }`}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <div className="mt-4">
-        <div hidden={tab !== "sicherheit"}>
-          <SecurityPolicyCard />
+    <div className="pt-2">
+      {chosen ? (
+        <Link to="/einstellungen" className="text-sm text-muted lg:hidden">
+          ← Einstellungen
+        </Link>
+      ) : null}
+      <h1 className={`text-xl font-medium ${chosen ? "hidden lg:block" : ""}`}>Einstellungen</h1>
+      <div className="mt-4 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <nav aria-label="Einstellungen" className={chosen ? "hidden lg:block" : ""}>
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card lg:divide-y-0 lg:p-1.5">
+            {tabs.map((item) => (
+              <li key={item.id}>
+                <Link
+                  to={`/einstellungen?tab=${item.id}`}
+                  aria-current={item.id === current.id ? "page" : undefined}
+                  className={`flex items-center justify-between gap-3 px-4 py-3 lg:rounded-xl lg:px-3 lg:py-2 ${
+                    item.id === current.id ? "lg:bg-primary lg:text-white" : ""
+                  }`}
+                >
+                  <span>
+                    <span className="block lg:text-sm lg:font-medium">{item.label}</span>
+                    <span className="block text-sm text-muted lg:hidden">{item.hint}</span>
+                  </span>
+                  <IconChevron className="h-5 w-5 shrink-0 text-muted lg:hidden" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className={chosen ? "" : "hidden lg:block"}>
+          {tabs
+            .filter((item) => item.id === current.id || visited.includes(item.id))
+            .map((item) => (
+              <div
+                key={item.id}
+                hidden={item.id !== current.id}
+                className={item.admin ? "max-w-2xl" : ""}
+              >
+                {item.admin ? <h2 className="mb-3 text-lg font-medium">{item.label}</h2> : null}
+                <TabContent id={item.id} />
+              </div>
+            ))}
         </div>
-        <div hidden={tab !== "mail"}>
-          <MailCard />
-        </div>
-        <div hidden={tab !== "terminals"}>
-          <p className="mb-3 text-sm text-muted">
-            ESP-Geräte und optionales Datafox-Polling (DFCom). HTTP-Stempeln bleibt parallel nutzbar.
-          </p>
-          <EspCard />
-          <div className="mt-3">
-            <DfcomCard />
-          </div>
-        </div>
-        <div hidden={tab !== "update"}>
-          <UpdateCard />
-        </div>
-      </div>
-      <div className="mt-8 border-t border-line pt-6">
-        <LedgerCard />
-      </div>
-      <div className="mt-3">
-        <ImportCard />
       </div>
     </div>
   );

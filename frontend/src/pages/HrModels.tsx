@@ -1,10 +1,9 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { ApiError, api, type ShiftCorridor, type WorkModel } from "../api";
 import { useAuth } from "../auth";
 import LoadingNote from "../components/LoadingNote";
 import SearchField, { matchesQuery } from "../components/SearchField";
-import { formatDecimal } from "../labels";
+import { formatDecimal, formatHours, parseHours } from "../labels";
 
 const WEEKDAYS: [string, string][] = [
   ["mon", "Montag"],
@@ -37,7 +36,7 @@ const DEFAULT_BREAKS: BreakDraft[] = [
 type Draft = {
   name: string;
   kind: string;
-  hours: string;
+  hours: string[];
   round_start_before: string;
   round_start_after: string;
   round_end_before: string;
@@ -61,7 +60,7 @@ function blankDraft(): Draft {
   return {
     name: "",
     kind: "flextime",
-    hours: "8,8,8,8,8,0,0",
+    hours: ["8", "8", "8", "8", "8", "0", "0"],
     round_start_before: "0",
     round_start_after: "0",
     round_end_before: "0",
@@ -76,6 +75,28 @@ function blankDraft(): Draft {
     breakMode: "threshold",
     fixedBreaks: emptyCorridor(),
   };
+}
+
+/** Leer heißt frei. Ungültiges wird NaN und beim Speichern gemeldet. */
+function dayHours(value: string) {
+  const text = value.trim();
+  return text === "" ? 0 : (parseHours(text) ?? Number.NaN);
+}
+
+/** Gleiche Tage zusammenfassen: „Mo–Fr 8,0 · Sa 4,0“. Freie Tage entfallen. */
+function weekText(m: WorkModel) {
+  const hours = [m.hours_mon, m.hours_tue, m.hours_wed, m.hours_thu, m.hours_fri, m.hours_sat, m.hours_sun];
+  const parts: string[] = [];
+  let from = 0;
+  for (let i = 1; i <= hours.length; i += 1) {
+    if (i < hours.length && hours[i] === hours[from]) continue;
+    if (hours[from] > 0) {
+      const days = i - 1 === from ? WEEKDAYS[from][1] : `${WEEKDAYS[from][1]}–${WEEKDAYS[i - 1][1]}`;
+      parts.push(`${days} ${formatDecimal(hours[from])}`);
+    }
+    from = i;
+  }
+  return parts.join(" · ") || "keine Sollstunden";
 }
 
 function formatAfter(hours: number) {
@@ -137,7 +158,7 @@ function draftFrom(model: WorkModel): Draft {
   return {
     name: model.name,
     kind: model.kind,
-    hours: [model.hours_mon, model.hours_tue, model.hours_wed, model.hours_thu, model.hours_fri, model.hours_sat, model.hours_sun].join(","),
+    hours: [model.hours_mon, model.hours_tue, model.hours_wed, model.hours_thu, model.hours_fri, model.hours_sat, model.hours_sun].map((h) => String(h).replace(".", ",")),
     round_start_before: String(model.round_start_before ?? 0),
     round_start_after: String(model.round_start_after ?? 0),
     round_end_before: String(model.round_end_before ?? 0),
@@ -221,8 +242,7 @@ export default function HrModels() {
   }, []);
 
   function payload() {
-    const parts = draft.hours.split(",").map((x) => Number(x.trim().replace(",", ".")));
-    const [mo, di, mi, don, fr, sa, so] = [...parts, 0, 0, 0, 0, 0, 0, 0];
+    const [mo, di, mi, don, fr, sa, so] = draft.hours.map(dayHours);
     const booking_corridor: Record<string, { start: string; end: string }> = {};
     for (const [key] of WEEKDAYS) {
       const slot = draft.corridor[key];
@@ -342,6 +362,10 @@ export default function HrModels() {
       setError("Jede hinterlegte Pause braucht Beginn und Ende.");
       return;
     }
+    if (draft.hours.map(dayHours).some((h) => !Number.isFinite(h) || h < 0 || h > 24)) {
+      setError("Stunden pro Tag bitte als Zahl von 0 bis 24 eingeben, zum Beispiel 7,5.");
+      return;
+    }
     setBusy(true);
     try {
       const body = payload();
@@ -363,12 +387,9 @@ export default function HrModels() {
   const hint = editing && editing.closed_months > 0 ? notice || CLOSED_HINT : notice;
 
   return (
-    <div className="pt-2">
-      <Link to="/personal" className="text-sm text-muted">
-        ← Personal
-      </Link>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-medium">Arbeitszeitmodelle</h1>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-medium">Arbeitszeitmodelle</h2>
         <SearchField value={query} onChange={setQuery} placeholder="Modell suchen" />
       </div>
       {loading ? <LoadingNote /> : null}
@@ -388,9 +409,7 @@ export default function HrModels() {
                         ? `${m.shifts.length} ${m.shifts.length === 1 ? "Schicht" : "Schichten"}`
                         : "Schicht"
                       : "Gleitzeit"}{" "}
-                    · Mo–Fr {formatDecimal(m.hours_mon)}/
-                    {formatDecimal(m.hours_tue)}/{formatDecimal(m.hours_wed)}/{formatDecimal(m.hours_thu)}/
-                    {formatDecimal(m.hours_fri)} · Sa {formatDecimal(m.hours_sat)} · So {formatDecimal(m.hours_sun)}
+                    · {weekText(m)}
                   </p>
                   <p className="text-xs text-muted">Pause {pauseSummary(m)}</p>
                 </div>
@@ -420,15 +439,33 @@ export default function HrModels() {
           {hint ? <p className="text-sm text-muted">{hint}</p> : null}
           <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Name" className={field} required />
           <div className="max-w-xs">
-            <select className={field} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
+            <select aria-label="Art des Modells" className={field} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
               <option value="flextime">Gleitzeit</option>
               <option value="shift">Schicht</option>
             </select>
           </div>
-          <label className="block max-w-xs text-sm">
-            Stunden Mo–So
-            <input value={draft.hours} onChange={(e) => setDraft({ ...draft, hours: e.target.value })} placeholder="8,8,8,8,8,0,0" className={`${compact} mt-1`} />
-          </label>
+          <fieldset>
+            <legend className="text-sm font-medium">Stunden pro Tag</legend>
+            <div className="mt-1 grid max-w-lg grid-cols-4 gap-2 sm:grid-cols-7">
+              {WEEKDAYS.map(([key, label], index) => (
+                <label key={key} className="block text-center text-sm text-muted">
+                  {label}
+                  <input
+                    inputMode="decimal"
+                    value={draft.hours[index]}
+                    onChange={(e) =>
+                      setDraft({ ...draft, hours: draft.hours.map((h, i) => (i === index ? e.target.value : h)) })
+                    }
+                    className="mt-1 h-10 w-full rounded-lg border border-line bg-bg px-1 text-center text-ink"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              Zusammen {formatHours(draft.hours.map(dayHours).reduce((sum, h) => sum + (Number.isFinite(h) ? h : 0), 0))} Stunden pro Woche.
+              7,5 und 7:30 sind dasselbe.
+            </p>
+          </fieldset>
           <fieldset className="space-y-3">
             <legend className="text-sm font-medium">Rundung</legend>
             <p className="text-xs text-muted">
@@ -707,7 +744,7 @@ export default function HrModels() {
           {msg ? <p className="text-sm text-present">{msg}</p> : null}
           {error ? <p className="text-sm text-danger">{error}</p> : null}
           <div className="flex gap-2">
-            <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-present py-2 text-white disabled:opacity-60">
+            <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-primary py-2 text-white disabled:opacity-60">
               {busy ? "Speichern …" : editing ? "Speichern" : "Modell anlegen"}
             </button>
             {editing ? (

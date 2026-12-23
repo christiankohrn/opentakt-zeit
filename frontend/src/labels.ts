@@ -74,6 +74,22 @@ export function signedHours(hours: number, _digits = 1) {
   return formatHm(hours, true);
 }
 
+/** 12 → „12 Tage“, 1 → „1 Tag“, 2.5 → „2,5 Tage“. */
+export function formatDays(value: number) {
+  const rounded = Math.round(value * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(".", ",");
+  return `${text} ${Math.abs(rounded) === 1 ? "Tag" : "Tage"}`;
+}
+
+export function formatDateRange(start: string, end: string) {
+  const show = (iso: string, withYear: boolean) => {
+    const [year, month, day] = iso.split("-");
+    return `${day}.${month}.${withYear ? year : ""}`;
+  };
+  if (start === end) return show(start, true);
+  return `${show(start, start.slice(0, 4) !== end.slice(0, 4))} – ${show(end, true)}`;
+}
+
 export function isoDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

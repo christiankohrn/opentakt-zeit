@@ -1,5 +1,4 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useClosedMonth } from "../closedMonth";
 import LoadingNote from "../components/LoadingNote";
@@ -105,12 +104,9 @@ export default function HrCalendar() {
   }
 
   return (
-    <div className="pt-2">
-      <Link to="/personal" className="text-sm text-muted">
-        ← Personal
-      </Link>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-medium">Feiertage</h1>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-medium">Feiertage</h2>
         <div className="flex flex-wrap items-center gap-2">
           <SearchField value={query} onChange={setQuery} placeholder="Name oder Datum" />
           <input
@@ -176,7 +172,7 @@ export default function HrCalendar() {
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <button type="submit" disabled={busy} className="w-full rounded-xl bg-present py-2 text-sm text-white">
+        <button type="submit" disabled={busy} className="w-full rounded-xl bg-primary py-2 text-sm text-white">
           Speichern
         </button>
       </form>

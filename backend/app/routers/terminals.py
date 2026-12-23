@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.balance import account_hours, format_flex
+from app.balance import format_flex, own_account_hours
 from app.config import get_config
 from app.datafox import ack_body, flatten_params, parse_badge, parse_kind, parse_timestamp
 from app.database import get_db
@@ -110,8 +110,10 @@ async def datafox(request: Request, db: Session = Depends(get_db)):
     line2 = label
     if user and punch:
         try:
-            month_h, total_h = account_hours(db, user, punch.server_time)
-            line2 = f"{label} {format_flex(month_h)}/{format_flex(total_h)}"
+            month_h, total_h = own_account_hours(db, user, punch.server_time)
+            line2 = f"{label} {format_flex(month_h)}"
+            if total_h is not None:
+                line2 += f"/{format_flex(total_h)}"
         except Exception:
             log.exception("flex display failed user=%s", user.id)
     log.info("terminal punch user=%s kind=%s", result.user_id, result.kind)

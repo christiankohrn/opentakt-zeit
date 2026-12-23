@@ -1,5 +1,4 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { api, type Department } from "../api";
 import { useAuth } from "../auth";
 import LoadingNote from "../components/LoadingNote";
@@ -61,12 +60,9 @@ export default function HrDepartments() {
   }
 
   return (
-    <div className="pt-2">
-      <Link to="/personal" className="text-sm text-muted">
-        ← Personal
-      </Link>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-medium">Abteilungen</h1>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-medium">Abteilungen</h2>
         <SearchField value={query} onChange={setQuery} placeholder="Abteilung suchen" />
       </div>
       <p className="mt-2 text-sm text-muted">
@@ -142,7 +138,7 @@ export default function HrDepartments() {
             className="w-full rounded-lg border border-line bg-bg px-3 py-2"
             required
           />
-          <button type="submit" className="w-full rounded-xl bg-present py-2 text-white">
+          <button type="submit" className="w-full rounded-xl bg-primary py-2 text-white">
             Abteilung anlegen
           </button>
         </form>

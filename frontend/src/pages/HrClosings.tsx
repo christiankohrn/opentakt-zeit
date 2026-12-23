@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, type ClosingJob } from "../api";
+import LedgerHint from "../components/LedgerHint";
 import LoadingNote from "../components/LoadingNote";
 import { hoursTone, signedHours } from "../labels";
 
@@ -166,17 +167,19 @@ export default function HrClosings() {
         Der Saldo wird am Monatsende festgehalten. Spätere Auswertungen rechnen nur noch die Tage danach. Der erste
         Abschluss über viele Monate kann einen Moment dauern.
       </p>
+      <LedgerHint />
       <form onSubmit={(e) => void closeThrough(e)} className="mt-4 flex flex-wrap items-end gap-2">
         <label className="text-sm">
           Abschließen bis
           <input
             type="month"
+            aria-label="Monat"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             className="mt-1 block rounded-lg border border-line bg-card px-2 py-1"
           />
         </label>
-        <button type="submit" disabled={busy} className="rounded-xl bg-navy px-3 py-2 text-sm text-white">
+        <button type="submit" disabled={busy} className="rounded-xl bg-primary px-3 py-2 text-sm text-white">
           {busy ? "…" : "Monat abschließen"}
         </button>
       </form>

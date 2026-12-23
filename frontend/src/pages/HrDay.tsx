@@ -339,7 +339,7 @@ export default function HrDay() {
                 <option value={modelId}>{summary.model_name}</option>
               ) : null}
             </select>
-            <button type="submit" disabled={busy} className="rounded-lg bg-present px-3 py-1.5 text-sm text-white disabled:opacity-60">
+            <button type="submit" disabled={busy} className="rounded-lg bg-primary px-3 py-1.5 text-sm text-white disabled:opacity-60">
               Übernehmen
             </button>
             {summary?.day_model ? (
@@ -489,13 +489,13 @@ export default function HrDay() {
           type="button"
           onClick={onSaveClick}
           disabled={!dirty || busy}
-          className="flex-1 rounded-xl bg-navy py-3 font-medium text-white disabled:opacity-40"
+          className="flex-1 rounded-xl bg-primary py-3 font-medium text-white disabled:opacity-40"
         >
           Speichern
         </button>
       </div>
       {reasonOpen ? (
-        <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center">
           <form onSubmit={savePunches} className="w-full max-w-lg rounded-2xl bg-card p-5 shadow-xl">
             <p className="text-lg font-medium">Korrekturgrund</p>
             <p className="mt-1 text-sm text-muted">Wird unveränderlich im Audit gespeichert.</p>
@@ -512,7 +512,7 @@ export default function HrDay() {
               <button type="button" className="flex-1 rounded-xl border border-line py-2" onClick={() => setReasonOpen(false)}>
                 Zurück
               </button>
-              <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-present py-2 text-white">
+              <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-primary py-2 text-white">
                 {busy ? "…" : "Übernehmen"}
               </button>
             </div>
@@ -520,7 +520,7 @@ export default function HrDay() {
         </div>
       ) : null}
       {acceptOpen ? (
-        <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-4 sm:items-center">
           <form onSubmit={saveAccept} className="w-full max-w-lg rounded-2xl bg-card p-5 shadow-xl">
             <p className="text-lg font-medium">In der Prüfung ignorieren?</p>
             <p className="mt-1 text-sm text-muted">
@@ -539,7 +539,7 @@ export default function HrDay() {
               <button type="button" className="flex-1 rounded-xl border border-line py-2" onClick={() => setAcceptOpen(false)}>
                 Zurück
               </button>
-              <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-navy py-2 text-white">
+              <button type="submit" disabled={busy} className="flex-1 rounded-xl bg-primary py-2 text-white">
                 {busy ? "…" : "Ignorieren"}
               </button>
             </div>

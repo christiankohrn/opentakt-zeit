@@ -2,11 +2,8 @@ import type { ReactNode } from "react";
 import { Navigate, Outlet, RouterProvider, createBrowserRouter, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import Layout from "./components/Layout";
-import HrCalendar from "./pages/HrCalendar";
 import HrClosings from "./pages/HrClosings";
 import HrDay from "./pages/HrDay";
-import HrDepartments from "./pages/HrDepartments";
-import HrModels from "./pages/HrModels";
 import HrPlausibility from "./pages/HrPlausibility";
 import HrUserMonth from "./pages/HrUserMonth";
 import HrUsers from "./pages/HrUsers";
@@ -26,6 +23,8 @@ import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Stamp from "./pages/Stamp";
 import Times from "./pages/Times";
+import HrVacationRequests from "./pages/HrVacationRequests";
+import MyVacation from "./pages/MyVacation";
 import { ThemeProvider } from "./theme";
 
 function Guard({ children }: { children: ReactNode }) {
@@ -87,6 +86,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Stamp /> },
       { path: "zeiten", element: <Times /> },
+      { path: "mein-urlaub", element: <MyVacation /> },
       { path: "konto", element: <Account /> },
       {
         element: <HrGuard />,
@@ -109,15 +109,17 @@ const router = createBrowserRouter([
               { path: "auswertungen/journal", element: <ReportJournal /> },
             ],
           },
-          { path: "modelle", element: <HrModels /> },
-          { path: "abteilungen", element: <HrDepartments /> },
-          { path: "feiertage", element: <HrCalendar /> },
+          { path: "urlaubsantraege", element: <HrVacationRequests /> },
+          { path: "einstellungen", element: <Settings /> },
+          // Frühere Adressen, zum Beispiel aus Lesezeichen.
+          { path: "modelle", element: <Navigate to="/einstellungen?tab=modelle" replace /> },
+          { path: "abteilungen", element: <Navigate to="/einstellungen?tab=abteilungen" replace /> },
+          { path: "feiertage", element: <Navigate to="/einstellungen?tab=feiertage" replace /> },
         ],
       },
       {
         element: <AdminGuard />,
         children: [
-          { path: "einstellungen", element: <Settings /> },
           { path: "abschluesse", element: <HrClosings /> },
         ],
       },

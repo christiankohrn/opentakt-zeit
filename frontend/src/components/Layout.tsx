@@ -1,9 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import ConfirmDialog from "./ConfirmDialog";
-import { IconAlert, IconCalendar, IconChart, IconChevron, IconClock, IconGear, IconLock, IconLogout, IconMoon, IconSun, IconUsers } from "./Icons";
+import {
+  IconAlert,
+  IconCalendar,
+  IconChart,
+  IconClock,
+  IconGear,
+  IconLock,
+  IconLogout,
+  IconMoon,
+  IconMore,
+  IconPlanner,
+  IconSun,
+  IconUser,
+  IconUsers,
+} from "./Icons";
+import { VACATION_EVENT } from "../live";
 import { useTheme } from "../theme";
 
 function initials(name: string | undefined, fallback: string | undefined) {
@@ -14,16 +29,38 @@ function initials(name: string | undefined, fallback: string | undefined) {
   return fb ? fb.slice(0, 2).toUpperCase() : "?";
 }
 
+type NavItem = {
+  to: string;
+  label: string;
+  short?: string;
+  icon: (props: { className?: string }) => ReactNode;
+  end?: boolean;
+  badge?: number;
+};
+
+const BOTTOM_ITEM =
+  "relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-2.5 text-center text-xs font-semibold leading-tight";
+
 function bottomClass(active: boolean) {
-  return `flex min-w-[76px] flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-2.5 text-center text-[11px] font-semibold leading-tight tracking-wide ${
-    active ? "bg-present text-white shadow-sm" : "text-white/75"
-  }`;
+  return `${BOTTOM_ITEM} ${active ? "bg-primary text-white shadow-sm" : "text-white/80"}`;
 }
 
 function sideClass(active: boolean) {
   return `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
-    active ? "bg-present text-white" : "text-white/80 hover:bg-white/10"
+    active ? "bg-primary text-white" : "text-white/80 hover:bg-white/10"
   }`;
+}
+
+function Badge({ count, className = "" }: { count?: number; className?: string }) {
+  if (!count) return null;
+  return (
+    <span
+      className={`min-w-5 rounded-full bg-alert px-1.5 text-center text-xs font-semibold leading-5 text-white ${className}`}
+      aria-label={`${count} offen`}
+    >
+      {count}
+    </span>
+  );
 }
 
 export default function Layout() {
@@ -36,36 +73,33 @@ export default function Layout() {
   const [logoutConfirm, setLogoutConfirm] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const location = useLocation();
-  const bottomNavRef = useRef<HTMLDivElement>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [openRequests, setOpenRequests] = useState(0);
 
   useEffect(() => {
-    const el = bottomNavRef.current;
-    if (!el) return;
-    const update = () => {
-      setCanScrollLeft(el.scrollLeft > 4);
-      setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
-    };
-    update();
-    el.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      el.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, [hr, hrFull, admin]);
+    setMoreOpen(false);
+    if (!hr) return;
+    void api
+      .vacationRequestCount()
+      .then((r) => setOpenRequests(r.open))
+      .catch(() => undefined);
+  }, [hr, location.pathname]);
 
   useEffect(() => {
-    bottomNavRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [location.pathname]);
+    if (!hr) return;
+    const onChange = () => void api.vacationRequestCount().then((r) => setOpenRequests(r.open)).catch(() => undefined);
+    window.addEventListener(VACATION_EVENT, onChange);
+    return () => window.removeEventListener(VACATION_EVENT, onChange);
+  }, [hr]);
 
-  function scrollBottomNav(direction: 1 | -1) {
-    const el = bottomNavRef.current;
-    if (!el) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollBy({ left: direction * el.clientWidth * 0.7, behavior: reduce ? "auto" : "smooth" });
-  }
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
 
   async function logout() {
     setLogoutBusy(true);
@@ -79,59 +113,37 @@ export default function Layout() {
     }
   }
 
-  const links = (variant: "bottom" | "side") => {
-    const cls = variant === "bottom" ? bottomClass : sideClass;
-    const icon = variant === "side" ? "h-5 w-5 shrink-0" : "h-6 w-6 shrink-0";
-    const label = variant === "bottom" ? "max-w-full truncate" : "";
-    return (
-      <>
-        <NavLink to="/" end className={({ isActive }) => cls(isActive)}>
-          <IconClock className={icon} />
-          <span className={label}>Stempeln</span>
-        </NavLink>
-        <NavLink to="/zeiten" className={({ isActive }) => cls(isActive)}>
-          <IconCalendar className={icon} />
-          <span className={label}>Zeiten</span>
-        </NavLink>
-        {hr ? (
-          <>
-            <NavLink to="/pruefung" className={({ isActive }) => cls(isActive)}>
-              <IconAlert className={icon} />
-              <span className={label}>Prüfung</span>
-            </NavLink>
-            <NavLink to="/personal" className={({ isActive }) => cls(isActive)}>
-              <IconUsers className={icon} />
-              <span className={label}>Personal</span>
-            </NavLink>
-            {hrFull ? (
-              <>
-                <NavLink to="/urlaub" className={({ isActive }) => cls(isActive)}>
-                  <IconSun className={icon} />
-                  <span className={label}>Urlaub</span>
-                </NavLink>
-                <NavLink to="/auswertungen" className={({ isActive }) => cls(isActive)}>
-                  <IconChart className={icon} />
-                  <span className={label}>Auswertungen</span>
-                </NavLink>
-              </>
-            ) : null}
-          </>
-        ) : null}
-        {admin ? (
-          <>
-            <NavLink to="/abschluesse" className={({ isActive }) => cls(isActive)}>
-              <IconLock className={icon} />
-              <span className={label}>Abschlüsse</span>
-            </NavLink>
-            <NavLink to="/einstellungen" className={({ isActive }) => cls(isActive)}>
-              <IconGear className={icon} />
-              <span className={label}>Einstellungen</span>
-            </NavLink>
-          </>
-        ) : null}
-      </>
-    );
-  };
+  const stamp: NavItem = { to: "/", label: "Stempeln", icon: IconClock, end: true };
+  const times: NavItem = { to: "/zeiten", label: "Meine Zeiten", short: "Zeiten", icon: IconCalendar };
+  const vacation: NavItem = { to: "/mein-urlaub", label: "Mein Urlaub", short: "Urlaub", icon: IconSun };
+  const check: NavItem = { to: "/pruefung", label: "Prüfung", icon: IconAlert };
+  const people: NavItem = { to: "/personal", label: "Personal", icon: IconUsers };
+  const planner: NavItem = hrFull
+    ? { to: "/urlaub", label: "Urlaubsplaner", short: "Planer", icon: IconPlanner, badge: openRequests }
+    : { to: "/urlaubsantraege", label: "Urlaubsanträge", short: "Anträge", icon: IconPlanner, badge: openRequests };
+  const own = [stamp, times, vacation];
+  const manage = hr
+    ? [
+        check,
+        people,
+        planner,
+        ...(hrFull ? [{ to: "/auswertungen", label: "Auswertungen", icon: IconChart }] : []),
+        ...(admin ? [{ to: "/abschluesse", label: "Abschlüsse", icon: IconLock }] : []),
+        { to: "/einstellungen", label: "Einstellungen", icon: IconGear },
+      ]
+    : [];
+  // Auf dem Handy passen fünf Felder. Der Rest steht unter „Mehr“.
+  const bottom = hr ? [stamp, check, people, planner] : own;
+  const more = hr ? [times, vacation, ...manage.slice(3)] : [];
+  const moreActive = more.some((item) => location.pathname.startsWith(item.to));
+
+  const sideLink = (item: NavItem) => (
+    <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => sideClass(isActive)}>
+      <item.icon className="h-5 w-5 shrink-0" />
+      <span className="flex-1">{item.label}</span>
+      <Badge count={item.badge} />
+    </NavLink>
+  );
 
   return (
     <div className="min-h-dvh lg:flex">
@@ -140,9 +152,17 @@ export default function Layout() {
           <p className="text-sm font-medium leading-tight">{orgName}</p>
           <p className="mt-1 text-sm font-medium">{user?.display_name}</p>
         </div>
-        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3">{links("side")}</nav>
-        <div className="mt-auto shrink-0">
-          <div className="flex items-center gap-2 px-4 py-4">
+        <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3" aria-label="Hauptmenü">
+          {own.map(sideLink)}
+          {manage.length ? <p className="px-3 pt-4 pb-1 text-xs font-medium text-white/60">Verwaltung</p> : null}
+          {manage.map(sideLink)}
+        </nav>
+        <div className="mt-auto shrink-0 px-3">
+          <NavLink to="/konto" className={({ isActive }) => sideClass(isActive)}>
+            <IconUser className="h-5 w-5 shrink-0" />
+            Mein Konto
+          </NavLink>
+          <div className="flex items-center gap-3 px-1 py-4">
             <button
               type="button"
               onClick={cycle}
@@ -155,15 +175,12 @@ export default function Layout() {
               Abmelden
             </button>
           </div>
-          <NavLink to="/konto" className="block px-4 pb-4 text-xs text-white/50 hover:text-white">
-            Passwort ändern
-          </NavLink>
         </div>
       </aside>
       <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-lg flex-col pb-[env(safe-area-inset-bottom)] sm:max-w-none lg:mx-0 lg:min-h-0 lg:flex-1">
         <header className="flex items-center justify-between gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2 print:hidden lg:hidden">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] font-medium text-muted">{orgName}</p>
+            <p className="truncate text-xs font-medium text-muted">{orgName}</p>
             <p className="truncate text-sm text-ink">{user?.display_name}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -182,7 +199,7 @@ export default function Layout() {
               aria-label={`Konto von ${user?.display_name ?? "mir"}`}
               className={({ isActive }) =>
                 `flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold ${
-                  isActive ? "bg-present text-white outline outline-2 outline-offset-2 outline-present" : "bg-present text-white"
+                  isActive ? "bg-primary text-white outline outline-2 outline-offset-2 outline-present" : "bg-primary text-white"
                 }`
               }
             >
@@ -202,40 +219,63 @@ export default function Layout() {
         <main className="min-w-0 flex-1 px-5 pb-28 lg:px-8 lg:py-6 lg:pb-8 xl:px-10 print:px-0 print:pb-0">
           <Outlet />
         </main>
-        <nav className="fixed inset-x-0 bottom-0 bg-nav text-white shadow-[0_-12px_28px_rgba(0,34,70,0.35)] print:hidden lg:hidden">
-          <div className="relative mx-auto w-full max-w-3xl">
-            <div
-              ref={bottomNavRef}
-              className="flex w-full gap-1 overflow-x-auto px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2"
-            >
-              {links("bottom")}
-            </div>
-            {canScrollLeft ? (
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center bg-gradient-to-r from-nav via-nav/80 to-transparent pl-1 pr-6">
-                <button
-                  type="button"
-                  onClick={() => scrollBottomNav(-1)}
-                  aria-label="Menü nach links scrollen"
-                  className="pointer-events-auto rounded-full bg-white/15 p-1 text-white"
-                >
-                  <IconChevron className="h-4 w-4 rotate-180" />
-                </button>
-              </div>
-            ) : null}
-            {canScrollRight ? (
-              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-nav via-nav/80 to-transparent pl-6 pr-1">
-                <button
-                  type="button"
-                  onClick={() => scrollBottomNav(1)}
-                  aria-label="Menü nach rechts scrollen"
-                  className="pointer-events-auto rounded-full bg-white/15 p-1 text-white"
-                >
-                  <IconChevron className="h-4 w-4" />
-                </button>
-              </div>
+        <nav
+          aria-label="Hauptmenü"
+          className="fixed inset-x-0 bottom-0 z-20 bg-nav text-white shadow-[0_-12px_28px_rgba(0,34,70,0.35)] print:hidden lg:hidden"
+        >
+          <div className="mx-auto flex w-full max-w-3xl gap-1 px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2">
+            {bottom.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) => bottomClass(isActive && !moreOpen)}
+              >
+                <item.icon className="h-6 w-6 shrink-0" />
+                <span className="max-w-full truncate">{item.short ?? item.label}</span>
+                <Badge count={item.badge} className="absolute top-1 left-1/2 ml-1.5" />
+              </NavLink>
+            ))}
+            {more.length ? (
+              <button
+                type="button"
+                aria-expanded={moreOpen}
+                aria-controls="nav-more"
+                onClick={() => setMoreOpen((open) => !open)}
+                className={bottomClass(moreActive || moreOpen)}
+              >
+                <IconMore className="h-6 w-6 shrink-0" />
+                <span className="text-xs font-semibold leading-tight">Mehr</span>
+              </button>
             ) : null}
           </div>
         </nav>
+        {moreOpen ? (
+          <div className="fixed inset-0 z-10 bg-black/40 print:hidden lg:hidden" onClick={() => setMoreOpen(false)}>
+            <div
+              id="nav-more"
+              className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-card px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ul className="mx-auto max-w-3xl divide-y divide-line">
+                {more.map((item) => (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      onClick={() => setMoreOpen(false)}
+                      className={({ isActive }) =>
+                        `flex items-center gap-3 px-2 py-3.5 ${isActive ? "font-medium text-present" : "text-ink"}`
+                      }
+                    >
+                      <item.icon className="h-5 w-5 shrink-0" />
+                      {item.label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : null}
       </div>
       {logoutConfirm ? (
         <ConfirmDialog
