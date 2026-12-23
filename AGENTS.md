@@ -18,6 +18,7 @@ Die Dienstnamen heißen intern weiter `zeiterfassung`:
 - Config: `/etc/zeiterfassung/config.toml`
 - Daten: `/var/lib/zeiterfassung/app.db`
 - Backups: `/var/lib/zeiterfassung/backups/`
+- Update-Arbeitsordner: `/var/lib/zeiterfassung-update` (nur root). Im Datenordner schreibt `update.sh` nur als Dienstbenutzer.
 - Dienstbenutzer: `zeiterfassung`, SSH-User nach Bootstrap: `deploy`
 - Sudo nur für systemctl, journalctl, certbot und `deploy/update.sh`
 

@@ -16,20 +16,33 @@ MODE="${1:-}"
 source "$(cd "$(dirname "$0")" && pwd)/common.sh"
 
 LOG="$DATA/update.log"
-META="$DATA/.update-meta.json"
-LOCK="$DATA/update.lock"
+# Klon, Commit-Angaben und Sperre liegen dort, wo nur root schreiben darf.
+# In $DATA schreibt dieses Skript ausschließlich als Dienstbenutzer (as_app).
+WORKBASE=/var/lib/zeiterfassung-update
+META="$WORKBASE/meta.json"
+LOCK=/run/zeiterfassung-update.lock
+# Ablageorte der Skriptversion davor. Nur für das eine Update, dessen erste
+# Phase noch mit dem alten Skript lief.
+OLD_META="$DATA/.update-meta.json"
+OLD_LOCK="$DATA/update.lock"
 
-if [ ! -w "$DATA" ]; then
-  echo "Keine Schreibrechte auf $DATA — als root bzw. mit sudo starten." >&2
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Bitte als root bzw. mit sudo starten." >&2
   exit 1
 fi
+install -d -m 700 -o root -g root "$WORKBASE"
+
 # --from-web übergibt per exec an --continue-from-web. Die Sperre bleibt liegen,
 # der zweite Prozess übernimmt sie (kein zweites mkdir, sonst bricht er ab).
 if [ "$MODE" = "--continue-from-web" ]; then
   if [ ! -d "$LOCK" ]; then
-    echo "Update-Sperre fehlt. Abbruch." >&2
-    update_state failed "Update-Sperre fehlt."
-    exit 1
+    if [ -d "$OLD_LOCK" ] && [ ! -L "$OLD_LOCK" ] && mkdir "$LOCK" 2>/dev/null; then
+      rmdir "$OLD_LOCK" 2>/dev/null || true
+    else
+      echo "Update-Sperre fehlt. Abbruch." >&2
+      update_state failed "Update-Sperre fehlt."
+      exit 1
+    fi
   fi
 elif ! mkdir "$LOCK" 2>/dev/null; then
   echo "Ein Update läuft bereits. Abbruch."
@@ -37,11 +50,12 @@ elif ! mkdir "$LOCK" 2>/dev/null; then
 fi
 trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
 
-# Die zweite Phase (--continue-from-web) hakt sich per exec ein und hängt an.
+# Das Protokoll schreibt der Dienstbenutzer. Die zweite Phase
+# (--continue-from-web) erbt die Ausgabe der ersten und hängt so an.
 if [ "$MODE" != "--continue-from-web" ]; then
-  : >"$LOG"
+  as_app sh -c 'rm -f "$1" && : >"$1"' sh "$LOG" || true
+  exec > >(cd / && exec runuser -u "$APP_USER" -- tee -a "$LOG") 2>&1
 fi
-exec > >(tee -a "$LOG") 2>&1
 
 fail() {
   echo "FEHLER: $1" >&2
@@ -53,8 +67,11 @@ if [ "$MODE" = "--from-web" ]; then
   rm -f "$DATA/update.request"
   update_state running
   echo "==> Klone von GitHub ($STAMP)"
-  WORK="$DATA/tmp-update"
-  rm -rf "$WORK"
+  rm -rf "$WORKBASE"/src.*
+  WORK=$(mktemp -d "$WORKBASE/src.XXXXXX")
+  # rsync überträgt die Rechte des Quellordners auf $APP_ROOT. Mit den 700 von
+  # mktemp käme der Dienst nicht mehr an seinen Code.
+  chmod 755 "$WORK"
   GIT_URL="${GIT_URL:-https://github.com/christiankohrn/opentakt-zeit.git}"
   git clone --depth 1 "$GIT_URL" "$WORK" || fail "GitHub-Klon ist fehlgeschlagen."
   git_meta_json "$WORK" >"$META" || fail "Commit konnte nicht gelesen werden."
@@ -94,11 +111,10 @@ ensure_esp_terminal_secret
 ensure_terminal_http
 
 if [ -f "$DATA/app.db" ]; then
-  mkdir -p "$DATA/backups/pre-update"
-  sqlite3 "$DATA/app.db" ".backup '$DATA/backups/pre-update/app-$STAMP.db'" \
+  adopt_data_dir backups backups/pre-update
+  as_app sh -c 'umask 077 && mkdir -p "$1" && sqlite3 "$2" ".backup \"$1/$3\""' \
+    sh "$DATA/backups/pre-update" "$DATA/app.db" "app-$STAMP.db" \
     || fail "Datenbank-Backup ist fehlgeschlagen."
-  chown zeiterfassung:zeiterfassung "$DATA/backups/pre-update/app-$STAMP.db" || true
-  chmod 600 "$DATA/backups/pre-update/app-$STAMP.db"
 fi
 
 if [ -x "$APP_ROOT/venv/bin/pip" ]; then
@@ -123,22 +139,13 @@ systemctl enable --now zeiterfassung-backup.timer
 META_COMMIT=""
 META_DATE=""
 META_MSG=""
-if [ "$FROM_WEB" = "1" ] && [ -f "$META" ]; then
-  eval "$(python3 - "$META" <<'PY'
-import json
-import shlex
-import sys
-
-try:
-    d = json.load(open(sys.argv[1], encoding="utf-8"))
-except (OSError, ValueError):
-    d = {}
-print("META_COMMIT=" + shlex.quote(str(d.get("commit") or "")))
-print("META_DATE=" + shlex.quote(str(d.get("commit_date") or "")))
-print("META_MSG=" + shlex.quote(str(d.get("message") or "")))
-PY
-)"
-  rm -f "$META"
+if [ "$FROM_WEB" = "1" ]; then
+  if [ -f "$META" ]; then
+    eval "$(meta_shell_vars <"$META")"
+  else
+    eval "$(as_app timeout 5 cat "$OLD_META" 2>/dev/null | meta_shell_vars)"
+  fi
+  rm -f "$META" "$OLD_META"
   if [ -n "$META_COMMIT" ]; then
     write_version_json "$META_COMMIT" "$META_DATE" "$META_MSG"
   fi

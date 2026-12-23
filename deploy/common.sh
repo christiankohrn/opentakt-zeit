@@ -4,6 +4,44 @@
 APP_ROOT="${APP_ROOT:-/opt/zeiterfassung}"
 DATA="${DATA:-/var/lib/zeiterfassung}"
 CONF="${CONF:-/etc/zeiterfassung}"
+APP_USER="${APP_USER:-zeiterfassung}"
+
+# $DATA gehört dem Dienstbenutzer. Legt root dort Dateien an, kann ein
+# übernommener Dienst sie vorher durch Links ersetzen und root auf fremde
+# Dateien schreiben lassen. Deshalb schreibt dort nur der Dienstbenutzer selbst.
+as_app() {
+  (cd / && exec runuser -u "$APP_USER" -- "$@")
+}
+
+# Übergibt Ordner unter $DATA, die frühere Updates als root angelegt haben, an
+# den Dienstbenutzer. Jeder Pfadteil wird ohne Link-Auflösung geöffnet.
+adopt_data_dir() {
+  python3 - "$DATA" "$APP_USER" "$@" <<'PY'
+import os
+import pwd
+import stat
+import sys
+
+data, user, rels = sys.argv[1], sys.argv[2], sys.argv[3:]
+owner = pwd.getpwnam(user)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+for rel in rels:
+    fd = os.open(data, flags)
+    try:
+        for part in rel.split("/"):
+            nxt = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode) and info.st_uid != owner.pw_uid:
+            os.fchown(fd, owner.pw_uid, owner.pw_gid)
+            os.fchmod(fd, 0o700)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+PY
+}
 
 wait_health() {
   local url="${1:-http://127.0.0.1:8000/api/health}"
@@ -220,9 +258,10 @@ print(json.dumps({
 PY
 }
 
-# Schreibt $DATA/version.json aus dem Git-Stand eines Verzeichnisses (leise ohne .git).
-write_version_from_dir() {
-  eval "$(git_meta_json "$1" | python3 -c '
+# Liest das JSON von git_meta_json auf stdin und gibt META_COMMIT, META_DATE
+# und META_MSG als Shell-Zuweisungen aus (für eval).
+meta_shell_vars() {
+  python3 -c '
 import json
 import shlex
 import sys
@@ -231,10 +270,17 @@ try:
     d = json.load(sys.stdin)
 except ValueError:
     d = {}
+if not isinstance(d, dict):
+    d = {}
 print("META_COMMIT=" + shlex.quote(str(d.get("commit") or "")))
 print("META_DATE=" + shlex.quote(str(d.get("commit_date") or "")))
 print("META_MSG=" + shlex.quote(str(d.get("message") or "")))
-')"
+'
+}
+
+# Schreibt $DATA/version.json aus dem Git-Stand eines Verzeichnisses (leise ohne .git).
+write_version_from_dir() {
+  eval "$(git_meta_json "$1" | meta_shell_vars)"
   if [ -n "${META_COMMIT:-}" ]; then
     write_version_json "$META_COMMIT" "$META_DATE" "$META_MSG"
   fi
@@ -242,9 +288,10 @@ print("META_MSG=" + shlex.quote(str(d.get("message") or "")))
 
 # Schreibt $DATA/version.json. Argumente: commit datum nachricht.
 write_version_json() {
-  V_COMMIT="$1" V_DATE="$2" V_MSG="$3" python3 <<'PY'
+  as_app env DATA="$DATA" V_COMMIT="$1" V_DATE="$2" V_MSG="$3" python3 - <<'PY'
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -258,18 +305,20 @@ doc = {
     "source": "github",
     "branch": "main",
 }
-tmp = p.with_suffix(".tmp")
-tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-tmp.replace(p)
+fd, tmp = tempfile.mkstemp(dir=data, prefix=".version-")
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps(doc, ensure_ascii=False))
+os.chmod(tmp, 0o644)
+os.replace(tmp, p)
 PY
-  chown zeiterfassung:zeiterfassung "$DATA/version.json" || true
 }
 
 # Pflegt den Update-Teil von $DATA/update-status.json. Argumente: zustand [fehler] [commit].
 update_state() {
-  STATE="$1" STATE_ERROR="${2:-}" STATE_TO="${3:-}" python3 <<'PY'
+  as_app env DATA="$DATA" STATE="$1" STATE_ERROR="${2:-}" STATE_TO="${3:-}" python3 - <<'PY'
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -277,7 +326,7 @@ data = Path(os.environ.get("DATA", "/var/lib/zeiterfassung"))
 p = data / "update-status.json"
 try:
     cur = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-except ValueError:
+except (OSError, ValueError):
     cur = {}
 if not isinstance(cur, dict):
     cur = {}
@@ -290,9 +339,10 @@ if os.environ.get("STATE_ERROR"):
 if os.environ["STATE"] in {"done", "failed"}:
     upd["finished_at"] = datetime.now(timezone.utc).isoformat()
 cur["update"] = upd
-tmp = p.with_suffix(".tmp")
-tmp.write_text(json.dumps(cur, ensure_ascii=False), encoding="utf-8")
-tmp.replace(p)
+fd, tmp = tempfile.mkstemp(dir=data, prefix=".update-status-")
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(json.dumps(cur, ensure_ascii=False))
+os.chmod(tmp, 0o644)
+os.replace(tmp, p)
 PY
-  chown zeiterfassung:zeiterfassung "$DATA/update-status.json" || true
 }
