@@ -887,10 +887,12 @@ def summarize_day(
                 work += day_end - open_in
                 segments.append((open_in, day_end))
 
+    # Ein leerer Tag nach vergessenem Gehen bekommt keine automatische Pause abgezogen.
+    settled = not still_open and not forgotten_before
     work_minutes = int(work.total_seconds() // 60)
     pause_minutes = max(int(pause.total_seconds() // 60), stamped_break_minutes(events))
     # Ohne Schichtbeginn bleibt der Tag unbeschnitten. Die Pause wählt die Schicht.
-    if has_shifts and not day_rows and not shift_names and not still_open:
+    if has_shifts and not day_rows and not shift_names and settled:
         found = pause_shift_name(model, day, first_in, last_out)
         if found:
             shift_names.append(found)
@@ -900,7 +902,7 @@ def summarize_day(
     steps = [] if use_fixed else break_steps(model)
     auto_minutes = 0
     pause_cuts: list[tuple[datetime, datetime]] = []
-    if auto_break and not still_open and use_fixed:
+    if auto_break and settled and use_fixed:
         # Hinterlegte Uhrzeit. Gearbeitet darin wird abgezogen, eine Stempelpause
         # außerhalb bleibt zusätzlich stehen.
         if has_shifts:
@@ -914,7 +916,7 @@ def summarize_day(
             pause_minutes += owed
             if window:
                 pause_cuts = [(_at_clock(day, window[0]), _at_clock(day, window[1]))]
-    elif auto_break and not still_open:
+    elif auto_break and settled:
         # Gestempelte Minuten zählen auf das Fenster an. Ist die Stempelpause
         # länger, bleibt sie stehen und es wird nichts zusätzlich abgezogen.
         required = window_break_minutes(

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from app.timecalc import summarize_day
 from test_reports import create_person, login
-from test_timecalc import _full_week, _p_on
+from test_timecalc import _full_week, _p_on, _rounded_model
 
 
 def _punch(client, user_id: int, kind: str, when: str):
@@ -51,3 +52,15 @@ def test_days_after_forgotten_checkout_stay_quiet():
     assert tuesday["warnings"] == ["missing_day"]
     assert tuesday["first_in"] is None
     assert tuesday["open"] is False
+
+
+def test_empty_day_after_forgotten_checkout_loses_no_break():
+    """Volle Pause ab 0 Stunden darf den leeren Folgetag nicht ins Minus ziehen."""
+    model = _rounded_model(break_mode="full", break_rules=json.dumps([{"after_hours": 0, "minutes": 15}]))
+    punches = [_p_on(date(2026, 3, 6), "in", 7)]
+    now = datetime(2026, 3, 12, 12, tzinfo=ZoneInfo("UTC"))
+    saturday = summarize_day(punches, date(2026, 3, 7), model, now=now, auto_break=True)
+    assert (saturday["work_hours"], saturday["delta_hours"], saturday["auto_break_minutes"]) == (0, 0, 0)
+    monday = summarize_day(punches, date(2026, 3, 9), model, now=now, auto_break=True)
+    assert monday["work_hours"] == 0
+    assert monday["delta_hours"] == -monday["soll_hours"]
