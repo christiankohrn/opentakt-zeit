@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hmac
 import secrets
+import time
 
 import pyotp
 from sqlalchemy import select
@@ -22,14 +24,30 @@ def provisioning_uri(secret: str, username: str, issuer: str) -> str:
     return pyotp.TOTP(secret).provisioning_uri(name=username, issuer_name=issuer)
 
 
-def verify_code(secret: str | None, code: str) -> bool:
+def matching_step(secret: str | None, code: str, after_step: int | None = None) -> int | None:
+    """Zeitschritt, zu dem der Code passt, sonst None.
+
+    Geprüft werden der aktuelle Schritt und je einer davor und danach (±30 s
+    Uhrenabweichung). Mit after_step zählen nur spätere Schritte: So gilt ein
+    bei der Anmeldung schon benutzter Code kein zweites Mal.
+    """
     if not secret or not code:
-        return False
+        return None
     cleaned = code.strip().replace(" ", "")
-    if not cleaned.isdigit():
-        return False
-    # valid_window=1 tolerates a ±30s clock skew between server and phone.
-    return pyotp.TOTP(secret).verify(cleaned, valid_window=1)
+    if not (cleaned.isascii() and cleaned.isdigit()):
+        return None
+    totp = pyotp.TOTP(secret)
+    current = int(time.time()) // totp.interval
+    for step in (current, current - 1, current + 1):
+        if after_step is not None and step <= after_step:
+            continue
+        if hmac.compare_digest(totp.generate_otp(step), cleaned):
+            return step
+    return None
+
+
+def verify_code(secret: str | None, code: str) -> bool:
+    return matching_step(secret, code) is not None
 
 
 def qr_svg_data_uri(uri: str) -> str:
@@ -64,7 +82,8 @@ def generate_backup_codes(db: Session, user: User) -> list[str]:
 
 def consume_backup_code(db: Session, user: User, code: str) -> bool:
     raw = _normalize_backup(code)
-    if not raw:
+    # Backup-Codes haben zehn Zeichen. Alles andere muss nicht gegen jeden Hash laufen.
+    if len(raw) != 10:
         return False
     for row in db.scalars(
         select(TotpBackupCode).where(TotpBackupCode.user_id == user.id, TotpBackupCode.used_at.is_(None))
@@ -91,3 +110,4 @@ def clear_totp(db: Session, user: User) -> None:
     user.totp_secret = None
     user.totp_enabled = False
     user.totp_confirmed_at = None
+    user.totp_last_step = None

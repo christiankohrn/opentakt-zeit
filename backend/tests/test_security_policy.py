@@ -20,6 +20,9 @@ def _reset(client):
                 u.totp_secret = None
                 u.totp_enabled = False
                 u.totp_confirmed_at = None
+                u.totp_last_step = None
+                u.mfa_failed_count = 0
+                u.mfa_locked_until = None
             set_policies(db, {r: "off" for r in ("employee", "supervisor", "hr", "admin")})
             db.commit()
         finally:
@@ -132,3 +135,45 @@ def test_any_policy_satisfied_by_passkey(client):
         db.close()
 
     assert client.get("/api/auth/me").json()["security_setup_required"] is None
+
+
+def test_policy_is_enforced_by_the_api_not_only_the_ui(client):
+    """Ohne die vorgeschriebene Einrichtung gibt die API nichts außer der Einrichtung frei."""
+    login(client)
+    client.patch("/api/hr/security-policy", json={"policies": {"admin": "totp", "hr": "any"}})
+
+    assert client.get("/api/auth/me").status_code == 200
+    assert client.get("/api/me/security").status_code == 200
+    for method, path in (
+        ("get", "/api/hr/users"),
+        ("get", "/api/me/status"),
+        ("get", "/api/hr/security-policy"),
+        ("get", "/api/hr/smtp"),
+        ("get", "/api/hr/update/status"),
+        ("post", "/api/me/totp/disable"),
+    ):
+        res = getattr(client, method)(path, **({"json": {}} if method == "post" else {}))
+        assert res.status_code == 403, (path, res.status_code, res.text)
+        assert "Anmeldesicherheit" in res.json()["detail"]
+    punch = client.post("/api/me/punches", json={"kind": "in", "client_event_id": "policy-test-0001"})
+    assert punch.status_code == 403
+
+    enroll_totp(client)
+    assert client.get("/api/hr/users").status_code == 200
+    assert client.get("/api/me/status").status_code == 200
+
+    client.post("/api/auth/logout")
+    login(client, "personal")
+    assert client.get("/api/me/status").status_code == 403
+    assert client.get("/api/hr/users").status_code == 403
+    assert client.get("/api/me/passkeys").status_code == 200
+    assert client.post("/api/me/passkeys/register/options").status_code == 200
+
+
+def test_policy_off_role_is_not_blocked(client):
+    login(client)
+    client.patch("/api/hr/security-policy", json={"policies": {"employee": "totp"}})
+    assert client.get("/api/hr/users").status_code == 200
+    client.post("/api/auth/logout")
+    login(client, "personal")
+    assert client.get("/api/hr/users").status_code == 200

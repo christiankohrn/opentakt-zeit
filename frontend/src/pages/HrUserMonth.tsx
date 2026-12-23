@@ -53,6 +53,8 @@ export default function HrUserMonth() {
   const filterQuery = params.get("q") || "";
   const showInactive = params.get("inaktive") === "1";
   const [user, setUser] = useState<User | null>(null);
+  // Benutzername und E-Mail entscheiden, wer den Link zum Passwortsetzen bekommt.
+  const loginDataLocked = !isAdmin && Boolean(user?.web_login) && user?.id !== me?.id;
   const [users, setUsers] = useState<User[]>([]);
   const [days, setDays] = useState<DaySummary[]>([]);
   const [monthFlex, setMonthFlex] = useState(0);
@@ -438,6 +440,7 @@ export default function HrUserMonth() {
               className={`mt-1 w-full px-3 py-2 text-sm ${inputClass(accountErrors.username)}`}
               value={account.username}
               onChange={(e) => patchAccount({ username: e.target.value })}
+              disabled={loginDataLocked}
               autoCapitalize="none"
               aria-invalid={Boolean(accountErrors.username)}
               aria-describedby={accountErrors.username ? "err-acc-username" : undefined}
@@ -451,11 +454,17 @@ export default function HrUserMonth() {
               className={`mt-1 w-full px-3 py-2 text-sm ${inputClass(accountErrors.email)}`}
               value={account.email}
               onChange={(e) => patchAccount({ email: e.target.value })}
+              disabled={loginDataLocked}
               autoCapitalize="none"
               aria-invalid={Boolean(accountErrors.email)}
               aria-describedby={accountErrors.email ? "err-acc-email" : undefined}
             />
             <FieldError id="err-acc-email">{accountErrors.email}</FieldError>
+            {loginDataLocked ? (
+              <span className="mt-1 block">
+                Benutzername und E-Mail eines Kontos mit Web-Anmeldung ändert nur der Administrator.
+              </span>
+            ) : null}
           </label>
           <label className="flex items-start gap-3 text-sm">
             <input
@@ -620,7 +629,7 @@ export default function HrUserMonth() {
           </button>
         </form>
       ) : null}
-      {user && user.web_login && user.auth_source === "local" ? (
+      {isAdmin && user && user.web_login && user.auth_source === "local" ? (
         <div className="space-y-2 rounded-2xl border border-line bg-card p-4">
           <p className="text-sm font-medium">Zugang per Mail</p>
           <p className="text-xs text-muted">

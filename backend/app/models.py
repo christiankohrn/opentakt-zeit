@@ -89,6 +89,10 @@ class User(Base):
     totp_secret: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(default=False)
     totp_confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Zeitschritt des zuletzt bei der Anmeldung angenommenen Codes; derselbe Code gilt kein zweites Mal.
+    totp_last_step: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    mfa_failed_count: Mapped[int] = mapped_column(Integer, default=0)
+    mfa_locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     work_model: Mapped[Optional[WorkModel]] = relationship(back_populates="users")

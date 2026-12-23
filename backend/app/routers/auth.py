@@ -1,5 +1,6 @@
 import json
-from datetime import timedelta
+import threading
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
@@ -49,14 +50,20 @@ from app.schemas import (
 )
 from app.security import hash_password
 from app.security_policy import self_out
-from app.totp import backup_codes_remaining, consume_backup_code, verify_code
+from app.totp import backup_codes_remaining, consume_backup_code, matching_step
 from app.webauthn_auth import authentication_options, credential_raw_id, verify_authentication
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 MFA_PENDING_KEY = "pending_mfa"
 MFA_PENDING_TTL = 300  # seconds a password check stays valid before the 2FA step
-MFA_MAX_ATTEMPTS = 6
+# Fehlversuche zählen je Konto in der Datenbank. Ein Zähler im Sitzungs-Cookie
+# ließe sich durch Wiedereinspielen des alten Cookies zurücksetzen.
+MFA_LOCK_AFTER = 5
+MFA_LOCK_MINUTES = 30
+# Prüfen und Zählen laufen nacheinander, sonst unterlaufen gleichzeitige
+# Anfragen die Sperre. Passt zum Betrieb mit genau einem Uvicorn-Worker.
+_MFA_GUARD = threading.Lock()
 WEBAUTHN_AUTH_KEY = "webauthn_auth"
 WEBAUTHN_TTL = 300
 
@@ -70,6 +77,16 @@ def _mfa_methods(db: Session, user: User) -> list[str]:
     if backup_codes_remaining(db, user) > 0:
         methods.append("backup_code")
     return methods
+
+
+def _mfa_locked(until: datetime, now: datetime) -> HTTPException:
+    seconds = max(1, int((until - now).total_seconds()))
+    minutes = max(1, -(-seconds // 60))
+    return HTTPException(
+        status_code=429,
+        detail=f"Zu viele falsche Codes. Bitte in {minutes} Minuten erneut anmelden.",
+        headers={"Retry-After": str(seconds)},
+    )
 
 
 @router.post("/login", response_model=None)
@@ -88,7 +105,6 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)) -> 
         request.session[MFA_PENDING_KEY] = {
             "uid": user.id,
             "exp": int(now_utc().timestamp()) + MFA_PENDING_TTL,
-            "tries": 0,
         }
         return MfaRequiredOut(methods=_mfa_methods(db, user))
     request.session.clear()
@@ -108,26 +124,48 @@ def mfa(payload: MfaVerifyIn, request: Request, db: Session = Depends(get_db)) -
     if int(pending.get("exp") or 0) < int(now_utc().timestamp()):
         request.session.clear()
         raise HTTPException(status_code=401, detail="Anmeldung abgelaufen. Bitte neu anmelden.")
-    user = db.get(User, int(pending["uid"]))
-    if not user or not user.active or not user.web_login or not user.totp_enabled:
-        request.session.clear()
-        raise HTTPException(status_code=401, detail="Anmeldung fehlgeschlagen")
-
-    ok = verify_code(user.totp_secret, payload.code)
-    used_backup = False
-    if not ok:
-        used_backup = consume_backup_code(db, user, payload.code)
-        ok = used_backup
-    if not ok:
-        record(key, MFA_WINDOW)
-        pending["tries"] = int(pending.get("tries") or 0) + 1
-        if pending["tries"] >= MFA_MAX_ATTEMPTS:
+    with _MFA_GUARD:
+        user = db.get(User, int(pending["uid"]))
+        if not user or not user.active or not user.web_login or not user.totp_enabled:
             request.session.clear()
+            raise HTTPException(status_code=401, detail="Anmeldung fehlgeschlagen")
+        now = now_utc()
+        locked_until = user.mfa_locked_until
+        if locked_until is not None and locked_until.tzinfo is None:
+            locked_until = locked_until.replace(tzinfo=timezone.utc)
+        if locked_until is not None and locked_until > now:
+            request.session.clear()
+            raise _mfa_locked(locked_until, now)
+
+        step = matching_step(user.totp_secret, payload.code, user.totp_last_step)
+        used_backup = False
+        if step is None:
+            used_backup = consume_backup_code(db, user, payload.code)
+        if step is None and not used_backup:
+            record(key, MFA_WINDOW)
+            user.mfa_failed_count = int(user.mfa_failed_count or 0) + 1
+            if user.mfa_failed_count >= MFA_LOCK_AFTER:
+                user.mfa_failed_count = 0
+                until = now + timedelta(minutes=MFA_LOCK_MINUTES)
+                user.mfa_locked_until = until
+                db.add(
+                    AuditEvent(
+                        actor_id=None,
+                        action="login.mfa_locked",
+                        entity_type="user",
+                        entity_id=str(user.id),
+                    )
+                )
+                db.commit()
+                request.session.clear()
+                raise _mfa_locked(until, now)
             db.commit()
-            raise HTTPException(status_code=429, detail="Zu viele Versuche. Bitte neu anmelden.")
-        request.session[MFA_PENDING_KEY] = pending
+            raise HTTPException(status_code=401, detail="Code ungültig")
+        if step is not None:
+            user.totp_last_step = step
+        user.mfa_failed_count = 0
+        user.mfa_locked_until = None
         db.commit()
-        raise HTTPException(status_code=401, detail="Code ungültig")
 
     clear(key)
     request.session.clear()
@@ -212,7 +250,7 @@ def logout(request: Request):
 
 @router.get("/me", response_model=UserOut)
 def me(request: Request, db: Session = Depends(get_db)):
-    return _user_out(db, current_user(request, db, allow_password_change=True))
+    return _user_out(db, current_user(request, db, allow_password_change=True, allow_security_setup=True))
 
 
 @router.post("/forgot")

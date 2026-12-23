@@ -94,6 +94,12 @@ def ensure_schema() -> None:
         alters.append("ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT 0")
     if "totp_confirmed_at" not in cols:
         alters.append("ALTER TABLE users ADD COLUMN totp_confirmed_at DATETIME")
+    if "totp_last_step" not in cols:
+        alters.append("ALTER TABLE users ADD COLUMN totp_last_step INTEGER")
+    if "mfa_failed_count" not in cols:
+        alters.append("ALTER TABLE users ADD COLUMN mfa_failed_count INTEGER NOT NULL DEFAULT 0")
+    if "mfa_locked_until" not in cols:
+        alters.append("ALTER TABLE users ADD COLUMN mfa_locked_until DATETIME")
     org_cols = {c["name"] for c in inspect(engine).get_columns("org_settings")} if inspect(engine).has_table("org_settings") else set()
     if "ledger_from" not in org_cols:
         alters.append("ALTER TABLE org_settings ADD COLUMN ledger_from DATE")

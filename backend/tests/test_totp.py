@@ -19,6 +19,9 @@ def _reset_security(client):
                 u.totp_secret = None
                 u.totp_enabled = False
                 u.totp_confirmed_at = None
+                u.totp_last_step = None
+                u.mfa_failed_count = 0
+                u.mfa_locked_until = None
             db.commit()
         finally:
             db.close()
@@ -126,3 +129,95 @@ def test_disable_requires_password_and_code(client):
     again = login(client)
     assert again.status_code == 200
     assert again.json()["username"] == "admin"
+
+
+def _other_code(secret: str) -> str:
+    """Sechs Ziffern, die in keinem der drei geprüften Zeitschritte gelten."""
+    import time
+
+    totp = pyotp.TOTP(secret)
+    step = int(time.time()) // 30
+    valid = {totp.generate_otp(step + off) for off in (-1, 0, 1)}
+    return next(c for c in ("000000", "111111", "222222", "333333") if c not in valid)
+
+
+def test_totp_code_cannot_be_replayed_at_login(client):
+    login(client)
+    secret, _codes = enable_totp(client)
+    client.post("/api/auth/logout")
+
+    login(client)
+    code = pyotp.TOTP(secret).now()
+    assert client.post("/api/auth/mfa", json={"code": code}).status_code == 200
+    client.post("/api/auth/logout")
+
+    login(client)
+    again = client.post("/api/auth/mfa", json={"code": code})
+    assert again.status_code == 401, again.text
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_mfa_lock_survives_fresh_logins_and_replayed_cookies(client):
+    """Der Zähler hängt am Konto: neue Passwort-Anmeldung oder altes Cookie setzen ihn nicht zurück."""
+    from app.ratelimit import reset
+    from app.routers.auth import MFA_LOCK_AFTER
+
+    login(client)
+    secret, codes = enable_totp(client)
+    client.post("/api/auth/logout")
+    wrong = _other_code(secret)
+
+    login(client)
+    fresh_cookie = client.cookies.get("ze_session")
+    for attempt in range(MFA_LOCK_AFTER - 1):
+        # Vor jedem Versuch das unverbrauchte Cookie der Passwort-Stufe zurückspielen.
+        client.cookies.set("ze_session", fresh_cookie)
+        res = client.post("/api/auth/mfa", json={"code": wrong})
+        assert res.status_code == 401, (attempt, res.text)
+    client.cookies.set("ze_session", fresh_cookie)
+    locked = client.post("/api/auth/mfa", json={"code": wrong})
+    assert locked.status_code == 429, locked.text
+    assert "Retry-After" in locked.headers
+
+    # Gesperrt bleibt gesperrt: neue Anmeldung, anderes IP-Budget, richtiger Code, Backup-Code.
+    reset()
+    login(client)
+    assert client.post("/api/auth/mfa", json={"code": pyotp.TOTP(secret).now()}).status_code == 429
+    login(client)
+    assert client.post("/api/auth/mfa", json={"code": codes[0]}).status_code == 429
+    assert client.get("/api/auth/me").status_code == 401
+
+    # Nach Ablauf der Sperre geht die Anmeldung wieder.
+    from datetime import timedelta
+
+    from app.auth import now_utc
+    from app.database import SessionLocal
+    from app.models import AuditEvent, User
+
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.username == "admin").one()
+        assert db.query(AuditEvent).filter(AuditEvent.action == "login.mfa_locked").count() >= 1
+        admin.mfa_locked_until = now_utc() - timedelta(seconds=1)
+        db.commit()
+    finally:
+        db.close()
+    login(client)
+    assert client.post("/api/auth/mfa", json={"code": pyotp.TOTP(secret).now()}).status_code == 200
+
+
+def test_successful_mfa_resets_failed_count(client):
+    from app.database import SessionLocal
+    from app.models import User
+
+    login(client)
+    secret, _codes = enable_totp(client)
+    client.post("/api/auth/logout")
+    login(client)
+    assert client.post("/api/auth/mfa", json={"code": _other_code(secret)}).status_code == 401
+    assert client.post("/api/auth/mfa", json={"code": pyotp.TOTP(secret).now()}).status_code == 200
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter(User.username == "admin").one().mfa_failed_count == 0
+    finally:
+        db.close()

@@ -89,6 +89,7 @@ function SecurityPolicyCard() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const { refresh } = useAuth();
 
   useEffect(() => {
     void api
@@ -110,6 +111,8 @@ function SecurityPolicyCard() {
       const next = await api.patchSecurityPolicy(policies);
       setPolicies(next.policies);
       setMsg("Sicherheitsrichtlinie gespeichert.");
+      // Gilt die Richtlinie auch für das eigene Konto, führt die App sofort zur Einrichtung.
+      void refresh();
     } catch (ex) {
       setErr(ex instanceof ApiError ? ex.message : "Fehler");
     } finally {

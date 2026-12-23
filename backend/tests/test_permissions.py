@@ -55,7 +55,7 @@ def test_hr_can_update_personnel_fields_and_create_employee(client):
     target = people["mitarbeiter"]
     res = client.patch(
         f"/api/hr/users/{target['id']}/account",
-        json={"display_name": "Max Personal", "email": "max@example.com"},
+        json={"display_name": "Max Personal"},
     )
     assert res.status_code == 200, res.text
     assert res.json()["display_name"] == "Personal, Max"
@@ -382,3 +382,109 @@ def test_admin_cannot_delete_self(client):
     res = client.delete(f"/api/hr/users/{me['id']}")
     assert res.status_code == 400
     assert "eigene Konto" in res.json()["detail"]
+
+
+def _hr_user_write(user: dict, **changes) -> dict:
+    body = {
+        "username": user["username"],
+        "display_name": user["display_name"],
+        "email": user["email"],
+        "role": user["role"],
+        "active": user["active"],
+        "work_model_id": user["work_model_id"],
+    }
+    body.update(changes)
+    return body
+
+
+def test_hr_cannot_take_over_account_via_email_or_access_mail(client, outbox):
+    """Personal darf nicht die E-Mail eines Kontos umbiegen und sich den Link schicken."""
+    from app.database import SessionLocal
+    from app.models import OrgSettings
+
+    db = SessionLocal()
+    try:
+        row = db.get(OrgSettings, 1)
+        row.smtp_configured = True
+        row.smtp_enabled = True
+        row.smtp_host = "smtp.test"
+        row.smtp_from = "zeit@test.local"
+        db.commit()
+    finally:
+        db.close()
+    try:
+        login(client, "personal")
+        people = users_by_name(client)
+        admin = people["admin"]
+        employee = people["mitarbeiter"]
+        for target in (admin, employee):
+            uid = target["id"]
+            mail = client.patch(f"/api/hr/users/{uid}/account", json={"email": "angreifer@example.com"})
+            assert mail.status_code == 403, mail.text
+            name = client.patch(f"/api/hr/users/{uid}/account", json={"username": "umbenannt"})
+            assert name.status_code == 403, name.text
+            full = client.patch(f"/api/hr/users/{uid}", json=_hr_user_write(target, email="angreifer@example.com"))
+            assert full.status_code == 403, full.text
+            invite = client.post(f"/api/hr/users/{uid}/access-mail")
+            assert invite.status_code == 403, invite.text
+            # Unveränderte Anmeldedaten mitzuschicken bleibt erlaubt (so speichert das Formular).
+            same = client.patch(
+                f"/api/hr/users/{uid}/account",
+                json={"username": target["username"], "email": target["email"]},
+            )
+            assert same.status_code == 200, same.text
+        assert outbox == []
+        after = users_by_name(client)
+        assert after["admin"]["email"] == admin["email"]
+        assert after["admin"]["username"] == "admin"
+        assert after["mitarbeiter"]["email"] == employee["email"]
+
+        login(client, "admin")
+        sent = client.post(f"/api/hr/users/{employee['id']}/access-mail")
+        assert sent.status_code == 200, sent.text
+        assert len(outbox) == 1
+    finally:
+        db = SessionLocal()
+        try:
+            row = db.get(OrgSettings, 1)
+            row.smtp_configured = False
+            row.smtp_enabled = False
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_hr_may_change_own_email_and_terminal_only_accounts(client):
+    me = login(client, "personal")
+    own = client.patch(f"/api/hr/users/{me['id']}/account", json={"email": "personal-neu@example.com"})
+    assert own.status_code == 200, own.text
+    back = client.patch(f"/api/hr/users/{me['id']}/account", json={"email": "personal@localhost"})
+    assert back.status_code == 200, back.text
+
+    models = client.get("/api/hr/work-models").json()
+    created = client.post(
+        "/api/hr/users",
+        json={
+            "username": "nur-terminal",
+            "display_name": "Nur Terminal",
+            "role": "employee",
+            "work_model_id": models[0]["id"],
+            "web_login": False,
+        },
+    )
+    assert created.status_code == 200, created.text
+    uid = created.json()["id"]
+    mail = client.patch(f"/api/hr/users/{uid}/account", json={"email": "terminal@example.com"})
+    assert mail.status_code == 200, mail.text
+    login(client, "admin")
+    assert client.delete(f"/api/hr/users/{uid}").status_code == 200
+
+
+def test_patch_user_rejects_taken_username(client):
+    login(client, "admin")
+    people = users_by_name(client)
+    res = client.patch(
+        f"/api/hr/users/{people['erika']['id']}",
+        json=_hr_user_write(people["erika"], username="mitarbeiter"),
+    )
+    assert res.status_code == 409, res.text

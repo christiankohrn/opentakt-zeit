@@ -110,7 +110,7 @@ def create_punch(payload: PunchIn, request: Request, db: Session = Depends(get_d
 
 @router.post("/password")
 def change_password(payload: PasswordChangeIn, request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db, allow_password_change=True)
+    user = current_user(request, db, allow_password_change=True, allow_security_setup=True)
     if user.auth_source != "local":
         raise HTTPException(400, "Passwort wird im Benutzerverzeichnis geändert")
     if not verify_password(payload.current_password, user.password_hash):
@@ -155,7 +155,7 @@ def _passkeys(db: Session, user: User) -> list[WebAuthnCredential]:
 
 @router.get("/security", response_model=SecurityStatusOut)
 def security_status(request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     return SecurityStatusOut(
         totp_enabled=bool(user.totp_enabled),
         backup_codes_remaining=backup_codes_remaining(db, user),
@@ -166,7 +166,7 @@ def security_status(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/totp/setup", response_model=TotpSetupOut)
 def totp_setup(request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     if user.totp_enabled:
         raise HTTPException(400, "Zwei-Faktor ist bereits aktiv. Erst deaktivieren.")
     secret = new_secret()
@@ -179,7 +179,7 @@ def totp_setup(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/totp/enable", response_model=TotpEnableOut)
 def totp_enable(payload: TotpEnableIn, request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     if user.totp_enabled:
         raise HTTPException(400, "Zwei-Faktor ist bereits aktiv.")
     if not user.totp_secret:
@@ -227,7 +227,7 @@ def totp_disable(payload: TotpDisableIn, request: Request, db: Session = Depends
 
 @router.post("/passkeys/register/options", response_model=None)
 def passkey_register_options(request: Request, db: Session = Depends(get_db)) -> dict:
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     options, _ = registration_options(request, user.id, user.username, user.display_name, _passkeys(db, user))
     request.session[WEBAUTHN_REG_KEY] = {
         "challenge": bytes_to_base64url(options.challenge),
@@ -238,7 +238,7 @@ def passkey_register_options(request: Request, db: Session = Depends(get_db)) ->
 
 @router.post("/passkeys/register/verify", response_model=PasskeyOut)
 def passkey_register_verify(payload: PasskeyRegisterVerifyIn, request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     pending = request.session.get(WEBAUTHN_REG_KEY)
     if not isinstance(pending, dict) or not pending.get("challenge"):
         raise HTTPException(400, "Keine Passkey-Einrichtung ausstehend.")
@@ -274,13 +274,13 @@ def passkey_register_verify(payload: PasskeyRegisterVerifyIn, request: Request, 
 
 @router.get("/passkeys", response_model=list[PasskeyOut])
 def passkey_list(request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     return [PasskeyOut.model_validate(c) for c in _passkeys(db, user)]
 
 
 @router.patch("/passkeys/{passkey_id}", response_model=PasskeyOut)
 def passkey_rename(passkey_id: int, payload: PasskeyRenameIn, request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     cred = db.get(WebAuthnCredential, passkey_id)
     if not cred or cred.user_id != user.id:
         raise HTTPException(404, "Passkey nicht gefunden.")
@@ -292,7 +292,7 @@ def passkey_rename(passkey_id: int, payload: PasskeyRenameIn, request: Request, 
 
 @router.delete("/passkeys/{passkey_id}")
 def passkey_delete(passkey_id: int, request: Request, db: Session = Depends(get_db)):
-    user = current_user(request, db)
+    user = current_user(request, db, allow_security_setup=True)
     cred = db.get(WebAuthnCredential, passkey_id)
     if not cred or cred.user_id != user.id:
         raise HTTPException(404, "Passkey nicht gefunden.")

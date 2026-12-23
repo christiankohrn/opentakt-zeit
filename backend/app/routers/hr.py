@@ -151,6 +151,8 @@ ADMIN_ROLE_MSG = "Nur Administrator darf Rollen ändern"
 ADMIN_ACTIVE_MSG = "Nur Administrator darf Konten deaktivieren oder aktivieren"
 ADMIN_PASSWORD_MSG = "Nur Administrator darf Passwörter anderer Benutzer setzen"
 ADMIN_WEB_LOGIN_MSG = "Nur Administrator darf die Web-Anmeldung ändern"
+ADMIN_LOGIN_DATA_MSG = "Nur Administrator darf Benutzername und E-Mail eines Kontos mit Web-Anmeldung ändern"
+ADMIN_ACCESS_MAIL_MSG = "Nur Administrator darf Zugangsdaten versenden"
 
 
 def _ensure_not_last_admin(db: Session, user: User, new_role: str, new_active: bool) -> None:
@@ -165,6 +167,16 @@ def _ensure_not_last_admin(db: Session, user: User, new_role: str, new_active: b
 def _require_admin_for(actor: User, changing: bool, detail: str) -> None:
     if changing and actor.role != "admin":
         raise HTTPException(403, detail)
+
+
+def _require_admin_for_login_data(actor: User, user: User, username: str, email: str | None) -> None:
+    """Benutzername und E-Mail entscheiden, wer den Link zum Passwortsetzen
+    bekommt. Bei fremden Konten mit Web-Anmeldung ändert sie nur der Admin,
+    sonst könnte Personal jedes Konto übernehmen, auch das des Admins."""
+    if actor.role == "admin" or actor.id == user.id or not user.web_login:
+        return
+    changed = username != normalize_username(user.username) or email != normalize_email(user.email)
+    _require_admin_for(actor, changed, ADMIN_LOGIN_DATA_MSG)
 
 
 def _clear_acceptance(db: Session, user_id: int, day: date) -> None:
@@ -412,15 +424,20 @@ def patch_user(user_id: int, payload: UserWrite, request: Request, db: Session =
     _require_admin_for(actor, bool(payload.password), ADMIN_PASSWORD_MSG)
     _require_admin_for(actor, next_web_login != user.web_login, ADMIN_WEB_LOGIN_MSG)
     _ensure_not_last_admin(db, user, payload.role, payload.active)
+    username = normalize_username(payload.username)
+    email = _set_email(payload.email)
+    _require_admin_for_login_data(actor, user, username, email)
+    if db.scalar(select(User).where(func.lower(User.username) == username, User.id != user.id)):
+        raise HTTPException(409, "Benutzername vergeben")
     privileged = payload.role != user.role or payload.active != user.active or bool(payload.password) or next_web_login != user.web_login
-    user.username = normalize_username(payload.username)
+    user.username = username
     if payload.first_name.strip() or payload.last_name.strip():
         _apply_name_parts(user, payload.first_name, payload.last_name)
     else:
         _apply_name(user, payload.display_name)
     if len(user.display_name) < 2:
         raise HTTPException(400, "Name zu kurz")
-    user.email = _set_email(payload.email)
+    user.email = email
     user.role = payload.role
     user.active = payload.active
     if payload.work_model_id and payload.work_model_id != user.work_model_id:
@@ -515,6 +532,12 @@ def patch_user_account(user_id: int, payload: UserAccountIn, request: Request, d
     user = db.scalar(_user_with_rels().where(User.id == user_id))
     if not user:
         raise HTTPException(404, "Nicht gefunden")
+    _require_admin_for_login_data(
+        actor,
+        user,
+        normalize_username(payload.username) if payload.username is not None else user.username,
+        _set_email(payload.email) if "email" in payload.model_fields_set else normalize_email(user.email),
+    )
     if payload.username is not None:
         username = normalize_username(payload.username)
         taken = db.scalar(select(User).where(func.lower(User.username) == username, User.id != user.id))
@@ -683,6 +706,7 @@ def delete_user(user_id: int, request: Request, db: Session = Depends(get_db)):
 @router.post("/users/{user_id}/access-mail")
 def send_user_access_mail(user_id: int, request: Request, db: Session = Depends(get_db)):
     actor = _actor_full(request, db)
+    _require_admin_for(actor, True, ADMIN_ACCESS_MAIL_MSG)
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(404, "Nicht gefunden")

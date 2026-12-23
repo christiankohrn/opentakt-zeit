@@ -40,7 +40,16 @@ def local_day_bounds(day) -> tuple[datetime, datetime]:
     return start.astimezone(ZoneInfo("UTC")), end.astimezone(ZoneInfo("UTC"))
 
 
-def current_user(request: Request, db: Session, *, allow_password_change: bool = False) -> User:
+def current_user(
+    request: Request,
+    db: Session,
+    *,
+    allow_password_change: bool = False,
+    allow_security_setup: bool = False,
+) -> User:
+    """Angemeldeter Benutzer. Wer noch das Passwort ändern oder die für seine
+    Rolle vorgeschriebene Anmeldesicherheit einrichten muss, kommt nur an die
+    Endpunkte, die genau das erlauben."""
     uid = request.session.get("uid")
     if not uid:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nicht angemeldet")
@@ -53,6 +62,14 @@ def current_user(request: Request, db: Session, *, allow_password_change: bool =
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Nicht angemeldet")
     if user.must_change_password and not allow_password_change:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bitte zuerst das Passwort ändern")
+    if not allow_security_setup and not user.must_change_password:
+        from app.security_policy import required_setup
+
+        if required_setup(db, user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bitte zuerst die vorgeschriebene Anmeldesicherheit einrichten",
+            )
     return user
 
 
