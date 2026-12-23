@@ -36,38 +36,44 @@ if (Test-Path $tgz) { Remove-Item $tgz }
 Write-Host "Lade nach $HostName"
 scp -o BatchMode=yes $tgz "${HostName}:/tmp/ze-sync.tgz"
 
-$org = ($OrgName -replace '"', '')
+# Windows PowerShell entfernt doppelte Anführungszeichen, wenn es den Text an
+# ssh übergibt. Das Remote-Skript kommt deshalb ohne sie aus.
+$org = ($OrgName -replace "['`"]", '')
 $exportDomain = ""
 if ($Domain) {
-    $exportDomain = "export DOMAIN=$Domain ORG_NAME=`"$org`""
+    $exportDomain = "export DOMAIN=$Domain ORG_NAME='$org'"
 }
 
 $remote = @"
 set -euo pipefail
 $exportDomain
-mkdir -p /tmp/ze-src
-tar -xzf /tmp/ze-sync.tgz -C /tmp/ze-src
+SRC=`$(mktemp -d /tmp/ze-src.XXXXXX)
+trap 'rm -rf `$SRC' EXIT
+tar -xzf /tmp/ze-sync.tgz -C `$SRC
 rm -f /tmp/ze-sync.tgz
-export REPO=/tmp/ze-src
-chmod a+x /tmp/ze-src/deploy/*.sh
+# Das Archiv von Windows bringt Schreibrechte für alle mit, rsync würde sie
+# nach /opt/zeiterfassung übernehmen. Dort führt root die Skripte aus.
+chmod -R u=rwX,go=rX `$SRC
+export REPO=`$SRC
+chmod a+x `$SRC/deploy/*.sh
 if [ -d /opt/zeiterfassung/backend ]; then
   rsync -a --delete --exclude venv --exclude frontend/node_modules --exclude frontend/dist --exclude lib \
-    /tmp/ze-src/ /opt/zeiterfassung/
+    `$SRC/ /opt/zeiterfassung/
   chmod a+x /opt/zeiterfassung/deploy/*.sh
   sudo /opt/zeiterfassung/deploy/update.sh
 else
-  if [ -z "`${DOMAIN:-}" ]; then
-    echo "Erstinstallation braucht -Domain bzw. OPENTAKT_DEV_DOMAIN" >&2
+  if [[ -z `${DOMAIN:-} ]]; then
+    echo 'Erstinstallation braucht -Domain bzw. OPENTAKT_DEV_DOMAIN' >&2
     exit 1
   fi
-  bash /tmp/ze-src/deploy/install.sh
+  bash `$SRC/deploy/install.sh
 fi
 for i in `$(seq 1 40); do
   curl -fsS http://127.0.0.1:8000/api/health && break
   sleep 1
 done
-if [ -n "`${DOMAIN:-}" ]; then
-  curl -fsS "https://`${DOMAIN}/api/health" || true
+if [[ -n `${DOMAIN:-} ]]; then
+  curl -fsS https://`${DOMAIN}/api/health || true
 fi
 "@
 $remote = $remote -replace "`r`n", "`n" -replace "`r", ""
