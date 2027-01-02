@@ -7,7 +7,9 @@ from sqlalchemy import delete
 
 from app.auth import local_day_bounds
 from app.closings import close_one, month_end
+from app.config import get_config
 from app.database import SessionLocal
+from app.holidays import public_holidays
 from app.models import AccountEntry, MonthClosing, Punch, User
 from tests.test_closings import flex_of, login, put_day, users_by_name
 
@@ -21,8 +23,11 @@ def _ended_weekday() -> date:
     return day
 
 
-def _count_weekdays(start: date, end: date) -> int:
-    return sum(1 for n in range((end - start).days + 1) if (start + timedelta(days=n)).weekday() < 5)
+def _count_workdays(start: date, end: date) -> int:
+    bundesland = get_config().bundesland or "NW"
+    free = {day for year in range(start.year, end.year + 1) for day in public_holidays(year, bundesland)}
+    days = (start + timedelta(days=n) for n in range((end - start).days + 1))
+    return sum(1 for day in days if day.weekday() < 5 and day not in free)
 
 
 def _reset_user(user_id: int, days: list[date]) -> None:
@@ -218,8 +223,8 @@ def test_cap_applies_to_each_closed_month(client):
         _close_month(day_m.year, day_m.month, person["id"])
         assert flex_of(client, last_p.year, last_p.month, person["id"]) == pytest.approx(30.0)
         # Der Vormonat endet auf der Grenze. Der Folgemonat rechnet von dort:
-        # der gearbeitete Tag −0,5, jeder übrige Werktag −8.
-        expected_m = 30.0 - 0.5 - 8.0 * (_count_weekdays(first_m, month_end(day_m.year, day_m.month)) - 1)
+        # der gearbeitete Tag −0,5, jeder übrige Arbeitstag −8, Feiertage zählen nicht.
+        expected_m = 30.0 - 0.5 - 8.0 * (_count_workdays(first_m, month_end(day_m.year, day_m.month)) - 1)
         assert flex_of(client, day_m.year, day_m.month, person["id"]) == pytest.approx(expected_m)
 
         years = {day_p.year, day_m.year}

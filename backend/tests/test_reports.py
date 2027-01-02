@@ -551,7 +551,7 @@ def test_csv_neutralizes_formula_cells(client):
     assert safe_csv_cell("Normal, Name") == "Normal, Name"
     assert safe_csv_cell(4) == 4
     login(client)
-    person = create_person(client, "formel-fritz", "=1+1")
+    person = create_person(client, "formel-fritz", "=1+1", hired_on="2026-01-01")
     res = client.get("/api/hr/reports/sick-days.csv?year=2026")
     assert res.status_code == 200, res.text
     assert "'=1+1;" in res.text
