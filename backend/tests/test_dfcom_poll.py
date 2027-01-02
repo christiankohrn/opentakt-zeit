@@ -288,7 +288,9 @@ def test_dry_run_does_not_write_personal_list(client):
         set_client_factory(None)
 
 
-def test_personal_list_written_when_hash_changes(client):
+def test_personal_list_written_when_hash_changes(client, monkeypatch):
+    # Wer noch eingestempelt ist, dessen Saldo läuft jede Minute weiter und ändert die Liste.
+    monkeypatch.setattr("app.dfcom_lists.month_flex_hours", lambda db, user: 0.0)
     fake = FakeDfcom()
     fake.list_schemas = {0: personal_list_schema()}
     schema = booking_schema()
